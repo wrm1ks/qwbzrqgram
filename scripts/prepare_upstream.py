@@ -40,9 +40,8 @@ icon.write_text("""<?xml version="1.0" encoding="utf-8"?>
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path android:fillColor="#17152B" android:pathData="M0,0h108v108h-108z"/>
-    <path android:fillColor="#8B72F8" android:pathData="M54,14a40,40 0,1 0,0 80a40,40 0,1 0,0 -80"/>
-    <path android:fillColor="#FFFFFF" android:pathData="M29,37L79,25Q84,24 81,31L62,79Q59,86 55,80L45,64L33,55Q27,51 34,48L64,36L42,53L55,68L69,39L29,37Z"/>
-    <path android:fillColor="#DCD5FF" android:pathData="M45,64L55,68L51,79Q49,84 46,79Z"/>
+    <path android:fillColor="#8B72F8" android:pathData="M24,25h60a12,12 0,0 1,12 12v31a12,12 0,0 1,-12 12h-24l-19,14v-14h-17a12,12 0,0 1,-12 -12v-31a12,12 0,0 1,12 -12z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M37,48a5,5 0,1 0,0 10a5,5 0,1 0,0 -10M54,48a5,5 0,1 0,0 10a5,5 0,1 0,0 -10M71,48a5,5 0,1 0,0 10a5,5 0,1 0,0 -10"/>
 </vector>
 """, encoding="utf-8")
 
