@@ -5,12 +5,12 @@ Unofficial Android messaging client project based on the open-source Telegram An
 ## Current build setup
 
 - App label: QWBZRQGRAM
-- Application ID: `app.qwbzrqgram.client.web`
+- Application ID: `app.qwbzrqgram.client`
 - Version: `0.1.0`
 - Build: GitHub Actions, Android debug APK
 - Upstream: https://github.com/TelegramMessenger/Telegram-Android
 
-The workflow checks out upstream source (including its submodules), applies the project's branding and app credentials, builds the standalone debug variant, and uploads the APK together with the corresponding source archive.
+The workflow checks out upstream source (including its submodules), applies the project's branding and app credentials, builds the standalone debug variant, removes API credentials from the distributable source tree, and uploads the APK together with the sanitized corresponding source archive. GitHub Actions masks the secret values in logs. The API hash remains present in the APK because the Telegram client needs it at runtime; it cannot be guaranteed secret from APK recipients.
 
 ## Required GitHub Actions secrets
 
