@@ -1,23 +1,39 @@
 #!/usr/bin/env python3
-"""Prepare an upstream Telegram Android checkout for the unofficial QWBZRQGRAM build."""
+"""Prepare or sanitize an upstream Telegram Android checkout for QWBZRQGRAM."""
 from pathlib import Path
 import os
 import re
+import sys
 
 root = Path(os.environ["UPSTREAM_DIR"]).resolve()
+build_vars = root / "TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java"
+
+if len(sys.argv) > 1 and sys.argv[1] == "--sanitize":
+    if not build_vars.is_file():
+        raise SystemExit("BuildVars.java not found; refusing to package an incomplete source tree.")
+    data = build_vars.read_text(encoding="utf-8")
+    data, n1 = re.subn(r"public static int APP_ID = [0-9]+;", "public static int APP_ID = 0;", data, count=1)
+    data, n2 = re.subn(r'public static String APP_HASH = "[^"]*";', 'public static String APP_HASH = "";', data, count=1)
+    if n1 != 1 or n2 != 1:
+        raise SystemExit("Could not safely remove credentials from source archive.")
+    build_vars.write_text(data, encoding="utf-8")
+    print("Sanitized API credentials from the distributable source tree.")
+    raise SystemExit(0)
+
 api_id = os.environ.get("TG_API_ID", "").strip()
 api_hash = os.environ.get("TG_API_HASH", "").strip()
-if not api_id.isdigit() or not api_hash:
-    raise SystemExit("Set GitHub Actions secrets TG_API_ID and TG_API_HASH before building.")
+if not api_id.isdigit() or not re.fullmatch(r"[0-9a-fA-F]{32}", api_hash):
+    raise SystemExit("Invalid Telegram API credentials: check TG_API_ID and TG_API_HASH secrets.")
 
 props = root / "gradle.properties"
 data = props.read_text(encoding="utf-8")
-data = re.sub(r"(?m)^APP_VERSION_CODE=.*$", "APP_VERSION_CODE=1", data)
-data = re.sub(r"(?m)^APP_VERSION_NAME=.*$", "APP_VERSION_NAME=0.1.0", data)
-data = re.sub(r"(?m)^APP_PACKAGE=.*$", "APP_PACKAGE=app.qwbzrqgram.client", data)
+data, v1 = re.subn(r"(?m)^APP_VERSION_CODE=.*$", "APP_VERSION_CODE=1", data, count=1)
+data, v2 = re.subn(r"(?m)^APP_VERSION_NAME=.*$", "APP_VERSION_NAME=0.1.0", data, count=1)
+data, v3 = re.subn(r"(?m)^APP_PACKAGE=.*$", "APP_PACKAGE=app.qwbzrqgram.client", data, count=1)
+if (v1, v2, v3) != (1, 1, 1):
+    raise SystemExit("Could not safely update upstream gradle.properties; upstream layout changed.")
 props.write_text(data, encoding="utf-8")
 
-build_vars = root / "TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java"
 data = build_vars.read_text(encoding="utf-8")
 data, n1 = re.subn(r"public static int APP_ID = [0-9]+;", f"public static int APP_ID = {api_id};", data, count=1)
 data, n2 = re.subn(r'public static String APP_HASH = "[^"]*";', f'public static String APP_HASH = "{api_hash}";', data, count=1)
@@ -51,4 +67,4 @@ data = data.replace('android:icon="@mipmap/ic_launcher_sa"', 'android:icon="@dra
 data = data.replace('android:roundIcon="@mipmap/ic_launcher_sa"', 'android:roundIcon="@drawable/qwbzrqgram_launcher"')
 manifest.write_text(data, encoding="utf-8")
 
-print("Prepared QWBZRQGRAM app id, version, label and launcher icon.")
+print("Prepared QWBZRQGRAM branding and app credentials.")
