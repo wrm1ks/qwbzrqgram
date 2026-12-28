@@ -132,10 +132,12 @@ for strings in string_files:
 # Replace Telegram's baked-in wordmark in the main chat-list action bar with the app name.
 dialogs_activity = root / "TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java"
 data = dialogs_activity.read_text(encoding="utf-8")
+app_title_line = "                SpannableStringBuilder ssb = new SpannableStringBuilder(getString(R.string.AppName));"
 logo_span = "ssb.setSpan(new ImageSpan(logoDrawable), 0, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);"
-if data.count(logo_span) != 1:
-    raise SystemExit("Could not safely locate the main chat-list Telegram wordmark.")
-data = data.replace(logo_span, "// QWBZRQGRAM: keep the localized app name as readable text instead of Telegram's logo image.", 1)
+if data.count(app_title_line) != 1 or data.count(logo_span) != 1:
+    raise SystemExit("Could not safely locate the main chat-list title and Telegram wordmark.")
+data = data.replace(app_title_line, '                SpannableStringBuilder ssb = new SpannableStringBuilder("Qwbzrqgram");', 1)
+data = data.replace(logo_span, "// QWBZRQGRAM: show the client name as plain text, without Telegram's logo image.", 1)
 dialogs_activity.write_text(data, encoding="utf-8")
 
 # Add QWBZRQGRAM settings entry to Telegram's main Settings screen.
@@ -252,17 +254,12 @@ import org.telegram.ui.Components.LayoutHelper;
 public class QwbzrqgramSettingsActivity extends BaseFragment {
 
     @Override
-    protected boolean useSimpleActionBar() {
-        return true;
-    }
-
-    @Override
     public View createView(Context context) {
         setHasOwnBackground(true);
-        simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
-        simpleActionBar.setBackButtonContentDescription(LocaleController.getString(R.string.AccDescrGoBack));
-        simpleActionBar.setTitle(LocaleController.getString(R.string.QwbzrqgramSettings));
-        simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+        actionBar.setBackButtonImage(R.drawable.ic_ab_back);
+        actionBar.setBackButtonContentDescription(LocaleController.getString(R.string.AccDescrGoBack));
+        actionBar.setTitle(LocaleController.getString(R.string.QwbzrqgramSettings));
+        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
                 if (id == -1) {
