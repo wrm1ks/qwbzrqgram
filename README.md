@@ -1,31 +1,35 @@
 # QWBZRQGRAM
 
-Unofficial Android messaging client project based on the open-source Telegram for Android codebase.
+Unofficial Android messaging client project based on the open-source Telegram Android codebase.
 
-## Project goals
+## Current build setup
 
-- A distinct app name, icon, and visual identity.
-- Privacy settings surfaced clearly in one place.
-- Local app lock and notification-content privacy.
-- Transparent controls that explain which privacy protections are enforced by Telegram servers and which are local to the device.
+- App label: QWBZRQGRAM
+- Application ID: `app.qwbzrqgram.client.web`
+- Version: `0.1.0`
+- Build: GitHub Actions, Android debug APK
+- Upstream: https://github.com/TelegramMessenger/Telegram-Android
 
-## Ghost Mode scope
+The workflow checks out upstream source (including its submodules), applies the project's branding and app credentials, builds the standalone debug variant, and uploads the APK together with the corresponding source archive.
 
-Ghost Mode will provide a clear dashboard for supported privacy settings, including last-seen/online visibility where available, plus local protections such as hiding message previews in notifications and app locking.
+## Required GitHub Actions secrets
 
-The client will not claim to hide read, voice-message, or video-message view events unless the Telegram protocol and server explicitly support that behavior. It will not falsify protocol events or bypass server-side access controls.
+In **Settings → Secrets and variables → Actions**, add:
 
-## Upstream and licensing
+- `TG_API_ID`: your own Telegram API application ID (digits only).
+- `TG_API_HASH`: the matching API hash.
 
-The upstream Telegram Android source is published under GPL-2.0. Any derivative distribution must comply with the applicable license, including publishing the corresponding source code and preserving required notices. This project is unofficial and is not endorsed by Telegram. It will use its own app identity and must not imply official affiliation.
+Obtain your own credentials from https://my.telegram.org. Do not post them in issues, commits, chat messages, or source files. Never use another app's credentials.
 
-Upstream: https://github.com/TelegramMessenger/Telegram-Android
+Then open **Actions → Android APK → Run workflow**. The build will stop with a clear error if either secret is missing.
 
-## Development status
+## Privacy scope
 
-- [x] Repository initialized
-- [ ] Review upstream build requirements and license notices
-- [ ] Configure a unique Telegram API ID and app credentials
-- [ ] Add QWBZRQGRAM branding
-- [ ] Implement the privacy dashboard and local privacy controls
-- [ ] Add reproducible CI builds
+QWBZRQGRAM will expose supported Telegram privacy controls and add local protections where implemented. It will not claim to hide read receipts, voice-message listens, or video-circle views unless the Telegram protocol and server explicitly provide that capability. The client will not forge protocol events or silently bypass server-side controls.
+
+## Licensing and branding
+
+The upstream Telegram Android code is licensed under GPL-2.0. Any distributed derivative must preserve required notices and make the corresponding modified source available under the applicable license. The build artifact therefore includes a source archive. QWBZRQGRAM is an unofficial independent project and is not endorsed by Telegram. It uses its own app label and launcher icon.
+
+See the upstream repository for the complete license and developer requirements:
+https://github.com/TelegramMessenger/Telegram-Android
