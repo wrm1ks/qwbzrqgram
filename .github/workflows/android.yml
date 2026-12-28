@@ -100,13 +100,19 @@ jobs:
         run: |
           tar --exclude='./.git' --exclude='*/.git' --exclude='*/build' --exclude='./.gradle' -czf QWBZRQGRAM-source.tar.gz -C upstream .
 
-      - name: Upload APK and source archive
+      - name: Upload APK separately
         uses: actions/upload-artifact@v4
         with:
-          name: QWBZRQGRAM-0.1.${{ github.run_number }}
-          path: |
-            QWBZRQGRAM.apk
-            QWBZRQGRAM-source.tar.gz
+          name: QWBZRQGRAM-APK-0.1.${{ github.run_number }}
+          path: QWBZRQGRAM.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload corresponding source separately
+        uses: actions/upload-artifact@v4
+        with:
+          name: QWBZRQGRAM-SOURCE-0.1.${{ github.run_number }}
+          path: QWBZRQGRAM-source.tar.gz
           if-no-files-found: error
           retention-days: 30
 
