@@ -29,11 +29,28 @@ props = root / "gradle.properties"
 data = props.read_text(encoding="utf-8")
 data, v1 = re.subn(r"(?m)^APP_VERSION_CODE=.*$", "APP_VERSION_CODE=1", data, count=1)
 data, v2 = re.subn(r"(?m)^APP_VERSION_NAME=.*$", "APP_VERSION_NAME=0.1.0", data, count=1)
-# Keep the package registered in the upstream Firebase configuration.
+# Use our own application ID; Firebase's upstream config is not registered for this package.
 data, v3 = re.subn(r"(?m)^APP_PACKAGE=.*$", "APP_PACKAGE=app.qwbzrqgram.client", data, count=1)
 if (v1, v2, v3) != (1, 1, 1):
     raise SystemExit("Could not safely update upstream gradle.properties; upstream layout changed.")
 props.write_text(data, encoding="utf-8")
+
+# The upstream standalone module applies Google's Services Gradle plugin, which
+# rejects our independent application ID because it is not registered in Telegram's
+# Firebase project. Keep the Firebase libraries in the app, but do not bind this fork
+# to Telegram's Firebase project. Push delivery needs a separate QWBZRQGRAM Firebase
+# registration if/when we decide to enable it.
+standalone_gradle = root / "TMessagesProj_AppStandalone/build.gradle"
+data = standalone_gradle.read_text(encoding="utf-8")
+data, firebase_plugin_count = re.subn(
+    r"(?m)^apply plugin: 'com\\.google\\.gms\\.google-services'\\s*\\n?",
+    "",
+    data,
+    count=1,
+)
+if firebase_plugin_count != 1:
+    raise SystemExit("Could not safely disable the upstream Google Services plugin.")
+standalone_gradle.write_text(data, encoding="utf-8")
 
 data = build_vars.read_text(encoding="utf-8")
 data, n1 = re.subn(r"public static int APP_ID = [0-9]+;", f"public static int APP_ID = {api_id};", data, count=1)
