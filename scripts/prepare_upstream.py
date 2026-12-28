@@ -1,23 +1,39 @@
 #!/usr/bin/env python3
 """Prepare or sanitize an upstream Telegram Android checkout for QWBZRQGRAM."""
 from pathlib import Path
+import base64
 import os
 import re
 import sys
 
 root = Path(os.environ["UPSTREAM_DIR"]).resolve()
 build_vars = root / "TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java"
+props = root / "gradle.properties"
+keystore = root / "TMessagesProj/config/release.keystore"
 
 if len(sys.argv) > 1 and sys.argv[1] == "--sanitize":
-    if not build_vars.is_file():
-        raise SystemExit("BuildVars.java not found; refusing to package an incomplete source tree.")
+    if not build_vars.is_file() or not props.is_file():
+        raise SystemExit("Required upstream files not found; refusing to package an incomplete source tree.")
     data = build_vars.read_text(encoding="utf-8")
     data, n1 = re.subn(r"public static int APP_ID = [0-9]+;", "public static int APP_ID = 0;", data, count=1)
     data, n2 = re.subn(r'public static String APP_HASH = "[^"]*";', 'public static String APP_HASH = "";', data, count=1)
     if n1 != 1 or n2 != 1:
-        raise SystemExit("Could not safely remove credentials from source archive.")
+        raise SystemExit("Could not safely remove API credentials from source archive.")
     build_vars.write_text(data, encoding="utf-8")
-    print("Sanitized API credentials from the distributable source tree.")
+
+    pdata = props.read_text(encoding="utf-8")
+    for key in ("RELEASE_STORE_PASSWORD", "RELEASE_KEY_PASSWORD"):
+        pdata, count = re.subn(rf"(?m)^{key}=.*$", f"{key}=", pdata, count=1)
+        if count != 1:
+            raise SystemExit(f"Could not sanitize {key} from source archive.")
+    pdata, count = re.subn(r"(?m)^RELEASE_KEY_ALIAS=.*$", "RELEASE_KEY_ALIAS=", pdata, count=1)
+    if count != 1:
+        raise SystemExit("Could not sanitize RELEASE_KEY_ALIAS from source archive.")
+    props.write_text(pdata, encoding="utf-8")
+
+    if keystore.exists():
+        keystore.unlink()
+    print("Sanitized API and signing credentials; removed the private keystore from source archive.")
     raise SystemExit(0)
 
 api_id = os.environ.get("TG_API_ID", "").strip()
@@ -25,14 +41,39 @@ api_hash = os.environ.get("TG_API_HASH", "").strip()
 if not api_id.isdigit() or not re.fullmatch(r"[0-9a-fA-F]{32}", api_hash):
     raise SystemExit("Invalid Telegram API credentials: check TG_API_ID and TG_API_HASH secrets.")
 
-props = root / "gradle.properties"
+keystore_b64 = os.environ.get("RELEASE_KEYSTORE_BASE64", "").strip()
+store_password = os.environ.get("RELEASE_KEYSTORE_PASSWORD", "")
+key_password = os.environ.get("RELEASE_KEY_PASSWORD", "")
+key_alias = os.environ.get("RELEASE_KEY_ALIAS", "").strip()
+if not all((keystore_b64, store_password, key_password, key_alias)):
+    raise SystemExit("Missing release signing secrets; configure all four RELEASE_* secrets.")
+try:
+    key_bytes = base64.b64decode(keystore_b64, validate=True)
+except Exception as exc:
+    raise SystemExit(f"RELEASE_KEYSTORE_BASE64 is not valid Base64: {exc}")
+if not key_bytes:
+    raise SystemExit("Decoded release keystore is empty.")
+keystore.parent.mkdir(parents=True, exist_ok=True)
+keystore.write_bytes(key_bytes)
+
+version_code = os.environ.get("APP_VERSION_CODE", "").strip()
+version_name = os.environ.get("APP_VERSION_NAME", "").strip()
+if not version_code.isdigit() or not version_name:
+    raise SystemExit("APP_VERSION_CODE and APP_VERSION_NAME must be supplied by the workflow.")
+
 data = props.read_text(encoding="utf-8")
-data, v1 = re.subn(r"(?m)^APP_VERSION_CODE=.*$", "APP_VERSION_CODE=1", data, count=1)
-data, v2 = re.subn(r"(?m)^APP_VERSION_NAME=.*$", "APP_VERSION_NAME=0.1.0", data, count=1)
-# Use our own application ID; Firebase's upstream config is not registered for this package.
-data, v3 = re.subn(r"(?m)^APP_PACKAGE=.*$", "APP_PACKAGE=app.qwbzrqgram.client", data, count=1)
-if (v1, v2, v3) != (1, 1, 1):
-    raise SystemExit("Could not safely update upstream gradle.properties; upstream layout changed.")
+replacements = {
+    "APP_VERSION_CODE": version_code,
+    "APP_VERSION_NAME": version_name,
+    "APP_PACKAGE": "app.qwbzrqgram.client",
+    "RELEASE_STORE_PASSWORD": store_password,
+    "RELEASE_KEY_ALIAS": key_alias,
+    "RELEASE_KEY_PASSWORD": key_password,
+}
+for key, value in replacements.items():
+    data, count = re.subn(rf"(?m)^{key}=.*$", lambda _m, v=value: f"{key}={v}", data, count=1)
+    if count != 1:
+        raise SystemExit(f"Could not safely update {key} in upstream gradle.properties.")
 props.write_text(data, encoding="utf-8")
 
 # The upstream standalone module applies Google's Services Gradle plugin, which
@@ -82,4 +123,4 @@ data = data.replace('android:icon="@mipmap/ic_launcher_sa"', 'android:icon="@dra
 data = data.replace('android:roundIcon="@mipmap/ic_launcher_sa"', 'android:roundIcon="@drawable/qwbzrqgram_launcher"')
 manifest.write_text(data, encoding="utf-8")
 
-print("Prepared QWBZRQGRAM branding and app credentials.")
+print(f"Prepared QWBZRQGRAM release signing and branding (version {version_name}, code {version_code}).")
