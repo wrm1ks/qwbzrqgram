@@ -114,12 +114,178 @@ if n1 != 1 or n2 != 1:
     raise SystemExit("Could not safely patch BuildVars.java; upstream layout changed.")
 build_vars.write_text(data, encoding="utf-8")
 
-strings = root / "TMessagesProj/src/main/res/values/strings.xml"
-data = strings.read_text(encoding="utf-8")
-data, n = re.subn(r'(<string name="AppName">).*?(</string>)', r'\1QWBZRQGRAM\2', data, count=1)
-if n != 1:
-    raise SystemExit("Could not find AppName string.")
-strings.write_text(data, encoding="utf-8")
+# Keep the launcher/app label consistent in every locale, including Russian.
+resource_dirs = root / "TMessagesProj/src/main/res"
+string_files = sorted(resource_dirs.glob("values*/strings.xml"))
+if not string_files:
+    raise SystemExit("Could not find Android string resources.")
+for strings in string_files:
+    data = strings.read_text(encoding="utf-8")
+    data, app_count = re.subn(r'(<string name="AppName">).*?(</string>)', r'\1Qwbzrqgram\2', data, count=1)
+    data, beta_count = re.subn(r'(<string name="AppNameBeta">).*?(</string>)', r'\1Qwbzrqgram\2', data, count=1)
+    if app_count != 1:
+        raise SystemExit(f"Could not safely update AppName in {strings}.")
+    if beta_count == 0:
+        raise SystemExit(f"Could not find AppNameBeta in {strings}.")
+    strings.write_text(data, encoding="utf-8")
+
+# Add QWBZRQGRAM settings entry to Telegram's main Settings screen.
+settings_activity = root / "TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java"
+data = settings_activity.read_text(encoding="utf-8")
+settings_row = '        items.add(SettingCell.Factory.of(10, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom, R.drawable.settings_language, getString(R.string.SettingsLanguage), LocaleController.getCurrentLanguageName()));'
+if data.count(settings_row) != 1:
+    raise SystemExit("Could not safely locate the main Settings list insertion point.")
+data = data.replace(settings_row, settings_row + '''
+        items.add(SettingCell.Factory.of(24, IconBackgroundColors.BLUE.top, IconBackgroundColors.BLUE.bottom, R.drawable.settings_power, getString(R.string.QwbzrqgramSettings), getString(R.string.QwbzrqgramSettingsInfo)));''', 1)
+click_marker = '            case 25:\n                presentSettingFragment(new WalletActivity());'
+if data.count(click_marker) != 1:
+    raise SystemExit("Could not safely locate the Settings click handler insertion point.")
+data = data.replace(click_marker, '''            case 24:
+                presentSettingFragment(new QwbzrqgramSettingsActivity());
+                break;
+            case 25:
+                presentSettingFragment(new WalletActivity());''', 1)
+settings_activity.write_text(data, encoding="utf-8")
+
+# Add localized labels and descriptions for the QWBZRQGRAM settings page.
+english_strings = resource_dirs / "values/strings.xml"
+data = english_strings.read_text(encoding="utf-8")
+if 'name="QwbzrqgramSettings"' in data:
+    raise SystemExit("QWBZRQGRAM settings strings already exist in English resources.")
+insert_at = data.rfind("</resources>")
+if insert_at < 0:
+    raise SystemExit("Could not locate English resources closing tag.")
+data = data[:insert_at] + '''    <string name="QwbzrqgramSettings">Qwbzrqgram Settings</string>
+    <string name="QwbzrqgramSettingsInfo">Customize your Qwbzrqgram client.</string>
+    <string name="QwbzrqgramHideChannelAds">Hide sponsored messages in channels</string>
+''' + data[insert_at:]
+english_strings.write_text(data, encoding="utf-8")
+
+russian_strings = resource_dirs / "values-ru/strings.xml"
+if russian_strings.is_file():
+    data = russian_strings.read_text(encoding="utf-8")
+    if 'name="QwbzrqgramSettings"' in data:
+        raise SystemExit("QWBZRQGRAM settings strings already exist in Russian resources.")
+    insert_at = data.rfind("</resources>")
+    if insert_at < 0:
+        raise SystemExit("Could not locate Russian resources closing tag.")
+    data = data[:insert_at] + '''    <string name="QwbzrqgramSettings">Настройки Qwbzrqgram</string>
+    <string name="QwbzrqgramSettingsInfo">Настройка клиента Qwbzrqgram.</string>
+    <string name="QwbzrqgramHideChannelAds">Отключить рекламу в каналах</string>
+''' + data[insert_at:]
+    russian_strings.write_text(data, encoding="utf-8")
+
+# Apply the local channel-sponsored-message filter.
+chat_activity = root / "TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java"
+data = chat_activity.read_text(encoding="utf-8")
+import_marker = "import org.telegram.messenger.MessagesController;"
+if data.count(import_marker) != 1:
+    raise SystemExit("Could not safely add QWBZRQGRAM config import to ChatActivity.")
+data = data.replace(import_marker, import_marker + "\nimport org.telegram.messenger.QwbzrqgramConfig;", 1)
+ad_marker = "    private void addSponsoredMessages(boolean animated) {\n"
+if data.count(ad_marker) != 1:
+    raise SystemExit("Could not safely locate channel sponsored-message insertion point.")
+data = data.replace(ad_marker, ad_marker + '''        if (ChatObject.isChannel(currentChat) && QwbzrqgramConfig.hideChannelAds()) {
+            sponsoredMessagesAdded = true;
+            return;
+        }
+''', 1)
+chat_activity.write_text(data, encoding="utf-8")
+
+# Persist the default-on channel-ad preference in Telegram's global app settings.
+config_file = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramConfig.java"
+if config_file.exists():
+    raise SystemExit("QWBZRQGRAM config class already exists; refusing to overwrite it.")
+config_file.write_text("""package org.telegram.messenger;
+
+/** Local preferences for the QWBZRQGRAM client. */
+public final class QwbzrqgramConfig {
+    private static final String KEY_HIDE_CHANNEL_ADS = "qwbzrqgram_hide_channel_ads";
+
+    private QwbzrqgramConfig() {
+    }
+
+    /** Channel sponsored messages are hidden by default. */
+    public static boolean hideChannelAds() {
+        return MessagesController.getGlobalMainSettings().getBoolean(KEY_HIDE_CHANNEL_ADS, true);
+    }
+
+    public static void setHideChannelAds(boolean enabled) {
+        MessagesController.getGlobalMainSettings()
+                .edit()
+                .putBoolean(KEY_HIDE_CHANNEL_ADS, enabled)
+                .apply();
+    }
+}
+""", encoding="utf-8")
+
+# A dedicated, native QWBZRQGRAM settings page with one persistent switch.
+settings_page = root / "TMessagesProj/src/main/java/org/telegram/ui/QwbzrqgramSettingsActivity.java"
+if settings_page.exists():
+    raise SystemExit("QWBZRQGRAM settings page already exists; refusing to overwrite it.")
+settings_page.write_text("""package org.telegram.ui;
+
+import android.content.Context;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.QwbzrqgramConfig;
+import org.telegram.messenger.R;
+import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Cells.TextCheckCell;
+import org.telegram.ui.Components.LayoutHelper;
+
+public class QwbzrqgramSettingsActivity extends BaseFragment {
+
+    @Override
+    protected boolean useSimpleActionBar() {
+        return true;
+    }
+
+    @Override
+    public View createView(Context context) {
+        setHasOwnBackground(true);
+        simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
+        simpleActionBar.setTitle(LocaleController.getString(R.string.QwbzrqgramSettings));
+        simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+            @Override
+            public void onItemClick(int id) {
+                if (id == -1) {
+                    finishFragment();
+                }
+            }
+        });
+
+        FrameLayout content = new FrameLayout(context);
+        content.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
+
+        TextCheckCell hideChannelAds = new TextCheckCell(context);
+        hideChannelAds.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        hideChannelAds.setTextAndCheck(
+                LocaleController.getString(R.string.QwbzrqgramHideChannelAds),
+                QwbzrqgramConfig.hideChannelAds(),
+                false
+        );
+        hideChannelAds.setOnClickListener(v -> {
+            boolean enabled = !QwbzrqgramConfig.hideChannelAds();
+            QwbzrqgramConfig.setHideChannelAds(enabled);
+            hideChannelAds.setChecked(enabled);
+        });
+        content.addView(hideChannelAds, LayoutHelper.createFrame(
+                LayoutHelper.MATCH_PARENT, 50, Gravity.TOP
+        ));
+
+        fragmentView = content;
+        return fragmentView;
+    }
+}
+""", encoding="utf-8")
+
+print("Patched upstream preparation script with app-name localization, QWBZRQGRAM settings page, and default-on channel sponsored-message filtering.");
 
 icon = root / "TMessagesProj/src/main/res/drawable/qwbzrqgram_launcher.xml"
 icon.write_text("""<?xml version="1.0" encoding="utf-8"?>
