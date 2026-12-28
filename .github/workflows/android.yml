@@ -46,15 +46,44 @@ jobs:
             fi
           done
 
+      - name: Resolve Telegram upstream revision
+        id: upstream
+        run: |
+          UPSTREAM_SHA="$(git ls-remote https://github.com/TelegramMessenger/Telegram-Android.git HEAD | awk '{print $1}')"
+          if [ -z "$UPSTREAM_SHA" ]; then
+            echo "::error::Could not resolve Telegram upstream revision"
+            exit 1
+          fi
+          echo "sha=$UPSTREAM_SHA" >> "$GITHUB_OUTPUT"
+          echo "TELEGRAM_UPSTREAM_SHA=$UPSTREAM_SHA" >> "$GITHUB_ENV"
+
+      - name: Cache Telegram Git objects and submodule history
+        uses: actions/cache@v4
+        with:
+          path: upstream/.git
+          key: telegram-upstream-git-${{ steps.upstream.outputs.sha }}
+
       - name: Checkout upstream source and submodules
         run: |
-          git clone --recursive --depth 1 --shallow-submodules https://github.com/TelegramMessenger/Telegram-Android.git upstream
+          if [ -d upstream/.git ]; then
+            echo "Restoring Telegram source from cached Git objects"
+            git -C upstream checkout --force --detach "$TELEGRAM_UPSTREAM_SHA"
+            git -C upstream submodule sync --recursive
+            git -C upstream submodule update --init --recursive --depth 1
+          else
+            git clone --recursive --depth 1 --shallow-submodules https://github.com/TelegramMessenger/Telegram-Android.git upstream
+            git -C upstream checkout --force --detach "$TELEGRAM_UPSTREAM_SHA"
+            git -C upstream submodule update --init --recursive --depth 1
+          fi
 
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Set up Gradle and restore dependency cache
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Set up Android SDK
         run: |
@@ -82,11 +111,16 @@ jobs:
           APP_VERSION_NAME: 0.1.${{ github.run_number }}
         run: python3 scripts/prepare_upstream.py
 
+      - name: Enable Gradle task-output cache
+        working-directory: upstream
+        run: |
+          printf '\n# Reuse unchanged task outputs between CI builds\norg.gradle.caching=true\norg.gradle.parallel=true\n' >> gradle.properties
+
       - name: Build signed release APK
         working-directory: upstream
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace :TMessagesProj_AppStandalone:assembleAfatStandalone
+          ./gradlew --no-daemon --build-cache --parallel --stacktrace :TMessagesProj_AppStandalone:assembleAfatStandalone
           APK="$(find TMessagesProj_AppStandalone/build/outputs/apk -type f -name '*.apk' | head -n 1)"
           if [ -z "$APK" ]; then echo "::error::Release APK was not produced"; exit 1; fi
           cp "$APK" ../QWBZRQGRAM.apk
@@ -98,7 +132,7 @@ jobs:
 
       - name: Package corresponding sanitized source
         run: |
-          tar --exclude='./.git' --exclude='*/.git' --exclude='*/build' --exclude='./.gradle' -czf QWBZRQGRAM-source.tar.gz -C upstream .
+          tar --exclude='./.git' --exclude='*/.git' --exclude='*/build' --exclude='./.gradle' -I 'gzip -1' -cf QWBZRQGRAM-source.tar.gz -C upstream .
 
       - name: Upload APK separately
         uses: actions/upload-artifact@v4
