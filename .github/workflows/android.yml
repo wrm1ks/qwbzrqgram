@@ -57,11 +57,11 @@ jobs:
           echo "sha=$UPSTREAM_SHA" >> "$GITHUB_OUTPUT"
           echo "TELEGRAM_UPSTREAM_SHA=$UPSTREAM_SHA" >> "$GITHUB_ENV"
 
-      - name: Cache Telegram Git objects and submodule history
+      - name: Cache Telegram source, Git objects, and submodules
         uses: actions/cache@v4
         with:
-          path: upstream/.git
-          key: telegram-upstream-git-${{ steps.upstream.outputs.sha }}
+          path: upstream
+          key: telegram-upstream-source-${{ steps.upstream.outputs.sha }}
 
       - name: Checkout upstream source and submodules
         run: |
@@ -187,14 +187,6 @@ jobs:
         with:
           name: QWBZRQGRAM-APK-0.1.${{ github.run_number }}
           path: QWBZRQGRAM.apk
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload corresponding source separately
-        uses: actions/upload-artifact@v4
-        with:
-          name: QWBZRQGRAM-SOURCE-0.1.${{ github.run_number }}
-          path: QWBZRQGRAM-source.tar.gz
           if-no-files-found: error
           retention-days: 30
 
