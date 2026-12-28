@@ -42,14 +42,11 @@ props.write_text(data, encoding="utf-8")
 # registration if/when we decide to enable it.
 standalone_gradle = root / "TMessagesProj_AppStandalone/build.gradle"
 data = standalone_gradle.read_text(encoding="utf-8")
-data, firebase_plugin_count = re.subn(
-    r"(?m)^apply plugin: 'com\\.google\\.gms\\.google-services'\\s*\\n?",
-    "",
-    data,
-    count=1,
-)
+firebase_plugin_line = "apply plugin: 'com.google.gms.google-services'"
+firebase_plugin_count = data.count(firebase_plugin_line)
 if firebase_plugin_count != 1:
     raise SystemExit("Could not safely disable the upstream Google Services plugin.")
+data = data.replace(firebase_plugin_line, "", 1)
 standalone_gradle.write_text(data, encoding="utf-8")
 
 data = build_vars.read_text(encoding="utf-8")
