@@ -30,7 +30,7 @@ data = props.read_text(encoding="utf-8")
 data, v1 = re.subn(r"(?m)^APP_VERSION_CODE=.*$", "APP_VERSION_CODE=1", data, count=1)
 data, v2 = re.subn(r"(?m)^APP_VERSION_NAME=.*$", "APP_VERSION_NAME=0.1.0", data, count=1)
 # Keep the package registered in the upstream Firebase configuration.
-data, v3 = re.subn(r"(?m)^APP_PACKAGE=.*$", "APP_PACKAGE=app.qwbzrqgram.client.web", data, count=1)
+data, v3 = re.subn(r"(?m)^APP_PACKAGE=.*$", "APP_PACKAGE=app.qwbzrqgram.client", data, count=1)
 if (v1, v2, v3) != (1, 1, 1):
     raise SystemExit("Could not safely update upstream gradle.properties; upstream layout changed.")
 props.write_text(data, encoding="utf-8")
