@@ -178,10 +178,6 @@ jobs:
           UPSTREAM_DIR: upstream
         run: python3 scripts/prepare_upstream.py --sanitize
 
-      - name: Package corresponding sanitized source
-        run: |
-          tar --exclude='./.git' --exclude='*/.git' --exclude='*/build' --exclude='./.gradle' -I 'gzip -1' -cf QWBZRQGRAM-source.tar.gz -C upstream .
-
       - name: Upload APK separately
         uses: actions/upload-artifact@v4
         with:
@@ -198,4 +194,3 @@ jobs:
           generate_release_notes: true
           files: |
             QWBZRQGRAM.apk
-            QWBZRQGRAM-source.tar.gz
