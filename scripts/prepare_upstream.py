@@ -129,14 +129,24 @@ for strings in string_files:
         raise SystemExit(f"Could not find AppNameBeta in {strings}.")
     strings.write_text(data, encoding="utf-8")
 
+# Replace Telegram's baked-in wordmark in the main chat-list action bar with the app name.
+dialogs_activity = root / "TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java"
+data = dialogs_activity.read_text(encoding="utf-8")
+logo_span = "ssb.setSpan(new ImageSpan(logoDrawable), 0, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);"
+if data.count(logo_span) != 1:
+    raise SystemExit("Could not safely locate the main chat-list Telegram wordmark.")
+data = data.replace(logo_span, "// QWBZRQGRAM: keep the localized app name as readable text instead of Telegram's logo image.", 1)
+dialogs_activity.write_text(data, encoding="utf-8")
+
 # Add QWBZRQGRAM settings entry to Telegram's main Settings screen.
 settings_activity = root / "TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java"
 data = settings_activity.read_text(encoding="utf-8")
-settings_row = '        items.add(SettingCell.Factory.of(10, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom, R.drawable.settings_language, getString(R.string.SettingsLanguage), LocaleController.getCurrentLanguageName()));'
-if data.count(settings_row) != 1:
-    raise SystemExit("Could not safely locate the main Settings list insertion point.")
-data = data.replace(settings_row, settings_row + '''
-        items.add(SettingCell.Factory.of(24, IconBackgroundColors.BLUE.top, IconBackgroundColors.BLUE.bottom, R.drawable.settings_power, getString(R.string.QwbzrqgramSettings), getString(R.string.QwbzrqgramSettingsInfo)));''', 1)
+settings_end_marker = '        items.add(UItem.asCustomShadow(versionView));'
+if data.count(settings_end_marker) != 1:
+    raise SystemExit("Could not safely locate the end of the main Settings list.")
+data = data.replace(settings_end_marker, '''        items.add(UItem.asShadow(null));
+        items.add(SettingCell.Factory.of(24, IconBackgroundColors.BLUE.top, IconBackgroundColors.BLUE.bottom, R.drawable.settings_power, getString(R.string.QwbzrqgramSettings), getString(R.string.QwbzrqgramSettingsInfo)));
+''' + settings_end_marker, 1)
 click_marker = '            case 25:\n                presentSettingFragment(new WalletActivity());'
 if data.count(click_marker) != 1:
     raise SystemExit("Could not safely locate the Settings click handler insertion point.")
@@ -250,6 +260,7 @@ public class QwbzrqgramSettingsActivity extends BaseFragment {
     public View createView(Context context) {
         setHasOwnBackground(true);
         simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
+        simpleActionBar.setBackButtonContentDescription(LocaleController.getString(R.string.AccDescrGoBack));
         simpleActionBar.setTitle(LocaleController.getString(R.string.QwbzrqgramSettings));
         simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
