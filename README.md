@@ -5,12 +5,12 @@ Unofficial Android messaging client project based on the open-source Telegram An
 ## Current build setup
 
 - App label: QWBZRQGRAM
-- Application ID: `app.qwbzrqgram.client`
+- Application ID: `app.qwbzrqgram.client.web`
 - Version: `0.1.0`
 - Build: GitHub Actions, Android debug APK
 - Upstream: https://github.com/TelegramMessenger/Telegram-Android
 
-The workflow checks out upstream source (including its submodules), applies the project's branding and app credentials, builds the standalone debug variant, removes API credentials from the distributable source tree, and uploads the APK together with the sanitized corresponding source archive. GitHub Actions masks the secret values in logs. The API hash remains present in the APK because the Telegram client needs it at runtime; it cannot be guaranteed secret from APK recipients.
+The application ID is kept aligned with the package registered in the upstream Firebase configuration so the standalone build can complete. The workflow checks out upstream source (including its submodules), applies the project's branding and app credentials, builds the standalone debug variant, removes API credentials from the distributable source tree, and uploads the APK together with the sanitized corresponding source archive. GitHub Actions masks the secret values in logs. The API hash remains present in the APK because the Telegram client needs it at runtime; it cannot be guaranteed secret from APK recipients.
 
 ## Required GitHub Actions secrets
 
@@ -21,7 +21,7 @@ In **Settings → Secrets and variables → Actions**, add:
 
 Obtain your own credentials from https://my.telegram.org. Do not post them in issues, commits, chat messages, or source files. Never use another app's credentials.
 
-Then open **Actions → Android APK → Run workflow**. The build will stop with a clear error if either secret is missing.
+Every push to `main` starts a build automatically. You can also use **Actions → Android APK → Run workflow**.
 
 ## Privacy scope
 
