@@ -14,6 +14,14 @@ jobs:
       - name: Checkout project configuration
         uses: actions/checkout@v4
 
+      - name: Mask Telegram API credentials
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: |
+          if [ -n "$TG_API_ID" ]; then echo "::add-mask::$TG_API_ID"; fi
+          if [ -n "$TG_API_HASH" ]; then echo "::add-mask::$TG_API_HASH"; fi
+
       - name: Check Telegram API credentials
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}
@@ -54,11 +62,16 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon --stacktrace :TMessagesProj_AppStandalone:assembleAfatDebug
 
+      - name: Remove credentials from distributable source
+        env:
+          UPSTREAM_DIR: upstream
+        run: python3 scripts/prepare_upstream.py --sanitize
+
       - name: Package corresponding source
         run: |
           tar --exclude='./.git' --exclude='*/.git' --exclude='*/build' --exclude='./.gradle' -czf QWBZRQGRAM-source.tar.gz -C upstream .
 
-      - name: Upload APK and source archive
+      - name: Upload APK and sanitized source archive
         uses: actions/upload-artifact@v4
         with:
           name: QWBZRQGRAM-0.1.0
