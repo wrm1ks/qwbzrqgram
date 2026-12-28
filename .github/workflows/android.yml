@@ -144,17 +144,7 @@ jobs:
           set -euo pipefail
           tmp_keystore="$RUNNER_TEMP/qwbzrqgram-keystore-check.p12"
           trap 'rm -f "$tmp_keystore"' EXIT
-          keytool -importkeystore \\
-            -srckeystore upstream/TMessagesProj/config/release.keystore \\
-            -srcstorepass "$RELEASE_KEYSTORE_PASSWORD" \\
-            -srcalias "$RELEASE_KEY_ALIAS" \\
-            -srckeypass "$RELEASE_KEY_PASSWORD" \\
-            -destkeystore "$tmp_keystore" \\
-            -deststoretype PKCS12 \\
-            -deststorepass "$RELEASE_KEYSTORE_PASSWORD" \\
-            -destkeypass "$RELEASE_KEYSTORE_PASSWORD" \\
-            -destalias "$RELEASE_KEY_ALIAS" \\
-            -noprompt
+          keytool -importkeystore -srckeystore upstream/TMessagesProj/config/release.keystore -srcstorepass "$RELEASE_KEYSTORE_PASSWORD" -srcalias "$RELEASE_KEY_ALIAS" -srckeypass "$RELEASE_KEY_PASSWORD" -destkeystore "$tmp_keystore" -deststoretype PKCS12 -deststorepass "$RELEASE_KEYSTORE_PASSWORD" -destkeypass "$RELEASE_KEYSTORE_PASSWORD" -destalias "$RELEASE_KEY_ALIAS" -noprompt
           echo "Release keystore and private-key credentials validated."
 
       - name: Enable Gradle task-output cache
