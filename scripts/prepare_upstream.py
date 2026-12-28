@@ -88,7 +88,24 @@ firebase_plugin_count = data.count(firebase_plugin_line)
 if firebase_plugin_count != 1:
     raise SystemExit("Could not safely disable the upstream Google Services plugin.")
 data = data.replace(firebase_plugin_line, "", 1)
+
+# Build only the 64-bit ARM native libraries; this is the target architecture
+# used by current ARM64 Android phones, including the QWBZRQGRAM test device.
+abi_line = 'abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"'
+if data.count(abi_line) != 1:
+    raise SystemExit("Could not safely set the standalone ABI filter to ARM64-only.")
+data = data.replace(abi_line, 'abiFilters "arm64-v8a"', 1)
 standalone_gradle.write_text(data, encoding="utf-8")
+
+# Route native C/C++ compilation through ccache in both Android modules.
+launcher_args = ", '-DCMAKE_C_COMPILER_LAUNCHER=ccache', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache'"
+for gradle_path in (root / "TMessagesProj/build.gradle", standalone_gradle):
+    gradle_data = gradle_path.read_text(encoding="utf-8")
+    cmake_args = "arguments '-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-23'"
+    if gradle_data.count(cmake_args) != 1:
+        raise SystemExit(f"Could not safely configure ccache in {gradle_path}.")
+    gradle_data = gradle_data.replace(cmake_args, cmake_args + launcher_args, 1)
+    gradle_path.write_text(gradle_data, encoding="utf-8")
 
 data = build_vars.read_text(encoding="utf-8")
 data, n1 = re.subn(r"public static int APP_ID = [0-9]+;", f"public static int APP_ID = {api_id};", data, count=1)

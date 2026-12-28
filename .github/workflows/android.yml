@@ -98,6 +98,30 @@ jobs:
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)"
           "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
 
+      - name: Install native compilation cache
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ccache
+          ccache --version
+
+      - name: Restore native build intermediates
+        uses: actions/cache@v4
+        with:
+          path: |
+            upstream/TMessagesProj/.cxx
+            upstream/TMessagesProj_AppStandalone/.cxx
+          key: android-native-arm64-ndk-27.2-${{ steps.upstream.outputs.sha }}
+          restore-keys: |
+            android-native-arm64-ndk-27.2-
+
+      - name: Restore C/C++ compiler cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-linux-arm64-${{ steps.upstream.outputs.sha }}
+          restore-keys: |
+            ccache-linux-arm64-
+
       - name: Apply QWBZRQGRAM branding and release signing
         env:
           UPSTREAM_DIR: upstream
@@ -111,6 +135,28 @@ jobs:
           APP_VERSION_NAME: 0.1.${{ github.run_number }}
         run: python3 scripts/prepare_upstream.py
 
+      - name: Validate release keystore before compilation
+        env:
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          tmp_keystore="$RUNNER_TEMP/qwbzrqgram-keystore-check.p12"
+          trap 'rm -f "$tmp_keystore"' EXIT
+          keytool -importkeystore \\
+            -srckeystore upstream/TMessagesProj/config/release.keystore \\
+            -srcstorepass "$RELEASE_KEYSTORE_PASSWORD" \\
+            -srcalias "$RELEASE_KEY_ALIAS" \\
+            -srckeypass "$RELEASE_KEY_PASSWORD" \\
+            -destkeystore "$tmp_keystore" \\
+            -deststoretype PKCS12 \\
+            -deststorepass "$RELEASE_KEYSTORE_PASSWORD" \\
+            -destkeypass "$RELEASE_KEYSTORE_PASSWORD" \\
+            -destalias "$RELEASE_KEY_ALIAS" \\
+            -noprompt
+          echo "Release keystore and private-key credentials validated."
+
       - name: Enable Gradle task-output cache
         working-directory: upstream
         run: |
@@ -118,12 +164,24 @@ jobs:
 
       - name: Build signed release APK
         working-directory: upstream
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+          CCACHE_COMPILERCHECK: content
+          CCACHE_MAXSIZE: 5G
         run: |
+          set -euo pipefail
+          ccache --zero-stats
           chmod +x gradlew
           ./gradlew --no-daemon --build-cache --parallel --stacktrace :TMessagesProj_AppStandalone:assembleAfatStandalone
           APK="$(find TMessagesProj_AppStandalone/build/outputs/apk -type f -name '*.apk' | head -n 1)"
           if [ -z "$APK" ]; then echo "::error::Release APK was not produced"; exit 1; fi
           cp "$APK" ../QWBZRQGRAM.apk
+
+      - name: Show native compiler cache statistics
+        if: always()
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+        run: ccache --show-stats || true
 
       - name: Remove credentials and private key from distributable source
         env:
