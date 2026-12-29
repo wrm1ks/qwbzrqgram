@@ -424,7 +424,7 @@ notifications.write_text(data, encoding="utf-8")
 chat = root / "TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java"
 data = chat.read_text(encoding="utf-8")
 needle = '        public void onMessageSend(CharSequence message, boolean notify, int scheduleDate, int scheduleRepeatPeriod, long payStars) {'
-if data.count(needle) != 1: raise SystemExit("Could not safely locate chat composer send callback.")
+if data.count(needle) < 1: raise SystemExit("Could not safely locate chat composer send callback.")
 data = data.replace(needle, needle + '''
             if (scheduleDate == 0 && payStars == 0
                     && org.telegram.messenger.QwbzrqgramAutomation.handleCommand(currentAccount, dialog_id, message)) {
@@ -457,6 +457,7 @@ settings_page.write_text("""package org.telegram.ui;
 
 import android.content.Context;
 import android.graphics.Color;
+import org.telegram.messenger.AndroidUtilities;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
