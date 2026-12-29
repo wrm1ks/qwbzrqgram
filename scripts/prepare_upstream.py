@@ -1026,8 +1026,24 @@ bind_marker = "                    if (position == infoSectionRow) {"
 if data.count(bind_marker) != 1:
     raise SystemExit("Could not locate ProfileActivity shadow-text binding.")
 data = data.replace(bind_marker, """                    if (position == qwbzrqgramTelegramIdRow) {
-                        cell.setText("Telegram ID: " + userId);
+                        cell.setText("Telegram ID");
                         cell.setFixedSize(0);
+                        cell.setOnClickListener(v -> new android.app.AlertDialog.Builder(getParentActivity())
+                                .setTitle("Telegram ID")
+                                .setMessage(String.valueOf(userId))
+                                .setPositiveButton("Копировать", (dialog, which) -> {
+                                    android.content.ClipboardManager clipboard =
+                                            (android.content.ClipboardManager) getParentActivity()
+                                                    .getSystemService(Context.CLIPBOARD_SERVICE);
+                                    if (clipboard != null) {
+                                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
+                                                "Telegram ID", String.valueOf(userId)));
+                                        android.widget.Toast.makeText(getParentActivity(),
+                                                "Telegram ID скопирован", android.widget.Toast.LENGTH_SHORT).show();
+                                    }
+                                })
+                                .setNegativeButton("Закрыть", null)
+                                .show());
                     } else if (position == qwbzrqgramVerificationInfoRow) {
                         cell.setText(org.telegram.messenger.QwbzrqgramVerification.profileNotice());
                         cell.setFixedSize(0);
@@ -1179,7 +1195,7 @@ if "QwbzrqgramConfig.adminToken()" not in settings_data:
         raise SystemExit("Could not safely locate QWBZRQGRAM settings page end.")
     admin_settings = """
         HeaderCell adminHeader = new HeaderCell(context);
-        adminHeader.setText("Администрирование верификации");
+        adminHeader.setText("Токен");
         content.addView(adminHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40));
 
         EditText adminToken = new EditText(context);
