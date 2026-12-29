@@ -999,7 +999,7 @@ profile_needle = "                nameTextView.setText(newString);"
 if data.count(profile_needle) != 1:
     raise SystemExit("Could not safely locate profile name assignment for verification badge.")
 data = data.replace(profile_needle, """                nameTextView.setText(org.telegram.messenger.QwbzrqgramVerification.decorate(
-                        userId, org.telegram.messenger.QwbzrqgramPremium.decorate(userId, newString), Theme.getColor(Theme.key_profile_title)));""", 1)
+                        userId, org.telegram.messenger.QwbzrqgramPremium.decorateProfile(userId, newString), Theme.getColor(Theme.key_profile_title)));""", 1)
 profile.write_text(data, encoding="utf-8")
 
 
@@ -1028,6 +1028,7 @@ import java.util.concurrent.Executors;
 public final class QwbzrqgramPremium {
     private static final String ENDPOINT = "https://qwbzrqgram.s6229378.workers.dev/v1/premium";
     private static final Set<Long> MEMBERS = Collections.synchronizedSet(new HashSet<>());
+    private static final java.util.concurrent.ConcurrentHashMap<Long, String> PROFILE_EMOJIS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static volatile long lastRefresh;
     private static volatile boolean loaded;
@@ -1045,6 +1046,15 @@ public final class QwbzrqgramPremium {
         int start = result.length();
         result.append("  \\uFFFC");
         result.setSpan(new PremiumBadgeSpan(), start + 2, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return result;
+    }
+
+    public static CharSequence decorateProfile(long userId, CharSequence name) {
+        CharSequence decorated = decorate(userId, name);
+        String emoji = PROFILE_EMOJIS.get(userId);
+        if (emoji == null || emoji.isEmpty()) return decorated;
+        SpannableStringBuilder result = new SpannableStringBuilder(decorated);
+        result.append("  ").append(emoji);
         return result;
     }
 
@@ -1066,13 +1076,24 @@ public final class QwbzrqgramPremium {
                     String line;
                     while ((line = reader.readLine()) != null) body.append(line);
                 }
-                org.json.JSONArray ids = new org.json.JSONObject(body.toString()).optJSONArray("ids");
+                org.json.JSONObject response = new org.json.JSONObject(body.toString());
+                org.json.JSONArray ids = response.optJSONArray("ids");
                 Set<Long> updated = new HashSet<>();
                 if (ids != null) for (int i = 0; i < ids.length(); i++) {
                     try { updated.add(Long.parseLong(ids.getString(i))); } catch (Exception ignored) {}
                 }
                 MEMBERS.clear();
                 MEMBERS.addAll(updated);
+                PROFILE_EMOJIS.clear();
+                org.json.JSONObject profileEmojis = response.optJSONObject("profile_emojis");
+                if (profileEmojis != null) {
+                    java.util.Iterator<String> keys = profileEmojis.keys();
+                    while (keys.hasNext()) {
+                        String key = keys.next();
+                        try { PROFILE_EMOJIS.put(Long.parseLong(key), profileEmojis.optString(key, "")); }
+                        catch (Exception ignored) {}
+                    }
+                }
                 loaded = true;
                 lastRefresh = System.currentTimeMillis();
             } catch (Exception ignored) {
@@ -1357,6 +1378,53 @@ public final class QwbzrqgramPremiumAdmin {
 }
 """, encoding="utf-8")
 
+premium_emoji_admin = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramPremiumEmojiAdmin.java"
+premium_emoji_admin.write_text("""package org.telegram.messenger;
+
+import android.widget.Toast;
+import org.json.JSONObject;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
+public final class QwbzrqgramPremiumEmojiAdmin {
+    private static final String ENDPOINT = "https://qwbzrqgram.s6229378.workers.dev/v1/admin/premium/emoji";
+    private QwbzrqgramPremiumEmojiAdmin() {}
+    public static void execute(String userId, String emoji) {
+        final String token = QwbzrqgramConfig.adminToken();
+        if (token == null || token.trim().isEmpty()) { show("Не задан ADMIN_TOKEN в настройках Qwbzrqgram"); return; }
+        if (userId == null || !userId.matches("\\\\d{5,20}")) { show("Неверный Telegram ID"); return; }
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            String result;
+            try {
+                connection = (HttpURLConnection) new URL(ENDPOINT).openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(8000);
+                connection.setReadTimeout(8000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                connection.setRequestProperty("Authorization", "Bearer " + token);
+                JSONObject body = new JSONObject();
+                body.put("user_id", userId);
+                body.put("emoji", emoji == null ? "" : emoji);
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                }
+                int status = connection.getResponseCode();
+                result = status >= 200 && status < 300 ? (emoji == null || emoji.isEmpty() ? "Эмодзи профиля удалён" : "Эмодзи профиля установлено")
+                        : status == 401 ? "Ошибка авторизации администратора (HTTP 401)" : "Ошибка сервера: HTTP " + status;
+            } catch (Exception e) { result = "Не удалось связаться с сервером Premium"; }
+            finally { if (connection != null) connection.disconnect(); }
+            String message = result;
+            AndroidUtilities.runOnUIThread(() -> Toast.makeText(ApplicationLoader.applicationContext, message, Toast.LENGTH_LONG).show());
+        }).start();
+    }
+}
+""", encoding="utf-8")
+
+
 automation_path = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramAutomation.java"
 automation_data = automation_path.read_text(encoding="utf-8")
 automation_marker = '''        String text = raw.toString().trim();
@@ -1375,6 +1443,17 @@ automation_replacement = '''        String text = raw.toString().trim();
             QwbzrqgramPremiumAdmin.execute(targetId, enabled);
             return true;
         }
+        if (dialogId == selfId && text.startsWith(".premiumemoji ")) {
+            String[] parts = text.split("\\s+", 3);
+            if (parts.length == 3) QwbzrqgramPremiumEmojiAdmin.execute(parts[1], parts[2]);
+            else QwbzrqgramPremiumEmojiAdmin.execute("", "");
+            return true;
+        }
+        if (dialogId == selfId && text.startsWith(".unpremiumemoji ")) {
+            String targetId = text.substring(15).trim();
+            QwbzrqgramPremiumEmojiAdmin.execute(targetId, "");
+            return true;
+        }
         if (text.equalsIgnoreCase(".stop")) {'''
 if automation_data.count(automation_marker) != 1:
     raise SystemExit("Could not safely add .verify/.unverify command handling.")
@@ -1389,7 +1468,9 @@ chat_replacement = '''                boolean isQwbzrqgramCommand = qwbzrqgramCo
                         || qwbzrqgramCommand.startsWith(".verify ")
                         || qwbzrqgramCommand.startsWith(".unverify ")
                         || qwbzrqgramCommand.startsWith(".premium ")
-                        || qwbzrqgramCommand.startsWith(".unpremium ");'''
+                        || qwbzrqgramCommand.startsWith(".unpremium ")
+                        || qwbzrqgramCommand.startsWith(".premiumemoji ")
+                        || qwbzrqgramCommand.startsWith(".unpremiumemoji ");'''
 if chat_data.count(chat_marker) != 1:
     raise SystemExit("Could not safely register verification commands in chat composer.")
 chat_path.write_text(chat_data.replace(chat_marker, chat_replacement, 1), encoding="utf-8")
