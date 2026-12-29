@@ -1408,7 +1408,7 @@ if "QwbzrqgramConfig.adminToken()" not in settings_data:
         content.addView(premiumHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40));
 
         TextView premiumInfo = new TextView(context);
-        premiumInfo.setText("Собственный статус QWBZRQGRAM: отдельный значок в профиле и списке чатов. Выдаётся администратором бессрочно.");
+        premiumInfo.setText("Собственный статус QWBZRQGRAM, не связанный с подпиской Telegram. Участникам доступны клиентские функции Premium: анимированные эмодзи и премиум-стикеры, оформление профиля, эффекты сообщений и расширенные лимиты там, где их поддерживает клиент. Статус выдаётся администратором бессрочно.");
         premiumInfo.setTextSize(14);
         premiumInfo.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
         premiumInfo.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(8), AndroidUtilities.dp(16), AndroidUtilities.dp(12));
