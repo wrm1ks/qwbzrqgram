@@ -1058,30 +1058,17 @@ data = data.replace(row_marker, row_marker + """
 type_marker = "            } else if (position == infoSectionRow || position == infoAffiliateRow) {"
 if data.count(type_marker) != 1:
     raise SystemExit("Could not locate ProfileActivity shadow-text view type mapping.")
-data = data.replace(type_marker, "            } else if (position == qwbzrqgramTelegramIdRow || position == qwbzrqgramVerificationInfoRow || position == infoSectionRow || position == infoAffiliateRow) {", 1)
+data = data.replace(type_marker, "            } else if (position == qwbzrqgramVerificationInfoRow || position == infoSectionRow || position == infoAffiliateRow) {", 1)
+text_detail_marker = "            } else if (position == phoneRow || position == locationRow || position == numberRow || position == birthdayRow) {"
+if data.count(text_detail_marker) != 1:
+    raise SystemExit("Could not locate ProfileActivity text-detail view type mapping.")
+data = data.replace(text_detail_marker, text_detail_marker + "\n                return VIEW_TYPE_TEXT_DETAIL;\n            } else if (position == qwbzrqgramTelegramIdRow) {\n                return VIEW_TYPE_TEXT_DETAIL;", 1)
 bind_marker = "                    if (position == infoSectionRow) {"
 if data.count(bind_marker) != 1:
     raise SystemExit("Could not locate ProfileActivity shadow-text binding.")
 data = data.replace(bind_marker, """                    if (position == qwbzrqgramTelegramIdRow) {
-                        cell.setText("Telegram ID");
-                        cell.setFixedSize(0);
-                        cell.setOnClickListener(v -> new android.app.AlertDialog.Builder(getParentActivity())
-                                .setTitle("Telegram ID")
-                                .setMessage(String.valueOf(userId))
-                                .setPositiveButton("Копировать", (dialog, which) -> {
-                                    android.content.ClipboardManager clipboard =
-                                            (android.content.ClipboardManager) getParentActivity()
-                                                    .getSystemService(Context.CLIPBOARD_SERVICE);
-                                    if (clipboard != null) {
-                                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
-                                                "Telegram ID", String.valueOf(userId)));
-                                        android.widget.Toast.makeText(getParentActivity(),
-                                                "Telegram ID скопирован", android.widget.Toast.LENGTH_SHORT).show();
-                                    }
-                                })
-                                .setNegativeButton("Закрыть", null)
-                                .show());
-                    } else if (position == qwbzrqgramVerificationInfoRow) {
+                        detailCell.setTextAndValue(String.valueOf(userId), "Telegram ID", false);
+                    } else if (position == infoSectionRow) {
                         cell.setText(org.telegram.messenger.QwbzrqgramVerification.profileNotice());
                         cell.setFixedSize(0);
                     } else if (position == infoSectionRow) {""", 1)
