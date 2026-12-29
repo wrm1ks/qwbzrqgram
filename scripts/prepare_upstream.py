@@ -827,9 +827,9 @@ icon.write_text("""<?xml version="1.0" encoding="utf-8"?>
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:fillColor="#17152B" android:pathData="M0,0h108v108h-108z"/>
-    <path android:fillColor="#8B72F8" android:pathData="M24,25h60a12,12 0,0 1,12 12v31a12,12 0,0 1,-12 12h-24l-19,14v-14h-17a12,12 0,0 1,-12 -12v-31a12,12 0,0 1,12 -12z"/>
-    <path android:fillColor="#FFFFFF" android:pathData="M37,48a5,5 0,1 0,0 10a5,5 0,1 0,0 -10M54,48a5,5 0,1 0,0 10a5,5 0,1 0,0 -10M71,48a5,5 0,1 0,0 10a5,5 0,1 0,0 -10"/>
+    <path android:fillColor="#11101F" android:pathData="M0,0h108v108h-108z"/>
+    <path android:fillColor="#21183D" android:pathData="M54,8a46,46 0,1 0,0 92a46,46 0,1 0,0 -92"/>
+    <path android:fillColor="#A78BFA" android:pathData="M20,51.2L82.1,27.4c3.2,-1.2 5.2,0.8 4.2,4.7L75.7,79.8c-0.8,3.3 -2.8,4.1 -5.7,2.2L51.8,69.1L42,78.5c-1.1,1 -2,1.9 -4.1,1.9l1.5,-17.8L72,34.4c1.4,-1.3 -0.3,-2 -2.2,-0.7L31.4,57.8L20,54.2c-3.5,-1.1 -3.6,-3.5 0,-3z"/>
 </vector>
 """, encoding="utf-8")
 
@@ -930,6 +930,12 @@ public final class QwbzrqgramVerification {
         }
     }
 
+    public static CharSequence profileNotice() {
+        SpannableStringBuilder notice = new SpannableStringBuilder("\uFFFC  Этот аккаунт подтверждён администрацией Qwbzrqgram");
+        notice.setSpan(new VerificationBadgeSpan(), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return notice;
+    }
+
     public static void refreshIfNeeded() {
         long now = SystemClock.elapsedRealtime();
         if (requestRunning || (loaded && now - lastRefresh < 60_000L)) return;
@@ -983,6 +989,36 @@ if data.count(profile_needle) != 1:
     raise SystemExit("Could not safely locate profile name assignment for verification badge.")
 data = data.replace(profile_needle, """                nameTextView.setText(org.telegram.messenger.QwbzrqgramVerification.decorate(
                         userId, newString, Theme.getColor(Theme.key_profile_title)));""", 1)
+profile.write_text(data, encoding="utf-8")
+
+# Add a native verification notice row to the lower information section of verified profiles.
+data = profile.read_text(encoding="utf-8")
+update_rows_marker = "    private void updateRowsIds() {"
+if data.count(update_rows_marker) != 1:
+    raise SystemExit("Could not locate ProfileActivity row builder for verification notice.")
+data = data.replace(update_rows_marker, "    private int qwbzrqgramVerificationInfoRow = -1;\n\n" + update_rows_marker, 1)
+reset_marker = "        infoEndRow = -1;"
+if data.count(reset_marker) != 1:
+    raise SystemExit("Could not locate ProfileActivity row reset for verification notice.")
+data = data.replace(reset_marker, reset_marker + "\n        qwbzrqgramVerificationInfoRow = -1;", 1)
+row_marker = "                infoEndRow = rowCount - 1;"
+if data.count(row_marker) != 1:
+    raise SystemExit("Could not locate ProfileActivity information-section end.")
+data = data.replace(row_marker, row_marker + """
+                if (user != null && org.telegram.messenger.QwbzrqgramVerification.isVerified(user.id)) {
+                    qwbzrqgramVerificationInfoRow = rowCount++;
+                }""", 1)
+type_marker = "            } else if (position == infoSectionRow || position == infoAffiliateRow) {"
+if data.count(type_marker) != 1:
+    raise SystemExit("Could not locate ProfileActivity shadow-text view type mapping.")
+data = data.replace(type_marker, "            } else if (position == qwbzrqgramVerificationInfoRow || position == infoSectionRow || position == infoAffiliateRow) {", 1)
+bind_marker = "                    if (position == infoSectionRow) {"
+if data.count(bind_marker) != 1:
+    raise SystemExit("Could not locate ProfileActivity shadow-text binding.")
+data = data.replace(bind_marker, """                    if (position == qwbzrqgramVerificationInfoRow) {
+                        cell.setText(org.telegram.messenger.QwbzrqgramVerification.profileNotice());
+                        cell.setFixedSize(0);
+                    } else if (position == infoSectionRow) {""", 1)
 profile.write_text(data, encoding="utf-8")
 
 dialog = root / "TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java"
