@@ -1050,6 +1050,7 @@ public final class QwbzrqgramPremium {
     }
 
     public static CharSequence decorateProfile(long userId, CharSequence name) {
+        if (name == null || !isPremium(userId)) return name;
         CharSequence decorated = decorate(userId, name);
         String emoji = PROFILE_EMOJIS.get(userId);
         if (emoji == null || emoji.isEmpty()) return decorated;
@@ -1444,7 +1445,7 @@ automation_replacement = '''        String text = raw.toString().trim();
             return true;
         }
         if (dialogId == selfId && text.startsWith(".premiumemoji ")) {
-            String[] parts = text.split("\\s+", 3);
+            String[] parts = text.split("\\\\s+", 3);
             if (parts.length == 3) QwbzrqgramPremiumEmojiAdmin.execute(parts[1], parts[2]);
             else QwbzrqgramPremiumEmojiAdmin.execute("", "");
             return true;
