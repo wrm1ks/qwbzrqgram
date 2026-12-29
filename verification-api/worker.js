@@ -52,6 +52,34 @@ export default {
       return json({ ids, updated_at: new Date().toISOString() });
     }
 
+
+    if (request.method === "GET" && url.pathname === "/v1/premium") {
+      const ids = await env.VERIFIED_USERS.get("premium_users_v1", "json") || [];
+      return json({ ids, updated_at: new Date().toISOString() });
+    }
+
+    if (request.method === "POST" && url.pathname === "/v1/admin/premium") {
+      const auth = request.headers.get("authorization") || "";
+      const configuredToken = String(env.ADMIN_TOKEN || "").trim();
+      const suppliedToken = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+      if (!configuredToken) return json({ error: "admin_token_not_configured" }, 500);
+      if (!suppliedToken || suppliedToken !== configuredToken) {
+        return json({ error: "authorization_mismatch" }, 401);
+      }
+      let body;
+      try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+      const id = validId(body.user_id);
+      if (!id || typeof body.enabled !== "boolean") {
+        return json({ error: "expected user_id and boolean enabled" }, 400);
+      }
+      const key = "premium_users_v1";
+      const ids = new Set((await env.VERIFIED_USERS.get(key, "json")) || []);
+      if (body.enabled) ids.add(id); else ids.delete(id);
+      const sorted = [...ids].sort((a, b) => a.localeCompare(b));
+      await env.VERIFIED_USERS.put(key, JSON.stringify(sorted));
+      return json({ ok: true, premium: ids.has(id), count: sorted.length });
+    }
+
     if (request.method === "POST" && url.pathname === "/v1/admin/verify") {
       const auth = request.headers.get("authorization") || "";
       const configuredToken = String(env.ADMIN_TOKEN || "").trim();
