@@ -1,0 +1,9 @@
+name = "qwbzrqgram-premium-api"
+main = "worker.js"
+compatibility_date = "2026-12-29"
+
+# Reuse the existing KV namespace so Premium records created by the old API
+# remain available after the app is switched to this dedicated Worker.
+[[kv_namespaces]]
+binding = "PREMIUM_DATA"
+id = "a92516d340f54db5aa3c94565d9b7e6b"
