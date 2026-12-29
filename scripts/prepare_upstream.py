@@ -1005,26 +1005,30 @@ data = profile.read_text(encoding="utf-8")
 update_rows_marker = "    private void updateRowsIds() {"
 if data.count(update_rows_marker) != 1:
     raise SystemExit("Could not locate ProfileActivity row builder for verification notice.")
-data = data.replace(update_rows_marker, "    private int qwbzrqgramVerificationInfoRow = -1;\n\n" + update_rows_marker, 1)
+data = data.replace(update_rows_marker, "    private int qwbzrqgramVerificationInfoRow = -1;\n    private int qwbzrqgramTelegramIdRow = -1;\n\n" + update_rows_marker, 1)
 reset_marker = "        infoEndRow = -1;"
 if data.count(reset_marker) != 1:
     raise SystemExit("Could not locate ProfileActivity row reset for verification notice.")
-data = data.replace(reset_marker, reset_marker + "\n        qwbzrqgramVerificationInfoRow = -1;", 1)
+data = data.replace(reset_marker, reset_marker + "\n        qwbzrqgramVerificationInfoRow = -1;\n        qwbzrqgramTelegramIdRow = -1;", 1)
 row_marker = "                infoEndRow = rowCount - 1;"
 if data.count(row_marker) != 1:
     raise SystemExit("Could not locate ProfileActivity information-section end.")
 data = data.replace(row_marker, row_marker + """
+                qwbzrqgramTelegramIdRow = rowCount++;
                 if (user != null && org.telegram.messenger.QwbzrqgramVerification.isVerified(user.id)) {
                     qwbzrqgramVerificationInfoRow = rowCount++;
                 }""", 1)
 type_marker = "            } else if (position == infoSectionRow || position == infoAffiliateRow) {"
 if data.count(type_marker) != 1:
     raise SystemExit("Could not locate ProfileActivity shadow-text view type mapping.")
-data = data.replace(type_marker, "            } else if (position == qwbzrqgramVerificationInfoRow || position == infoSectionRow || position == infoAffiliateRow) {", 1)
+data = data.replace(type_marker, "            } else if (position == qwbzrqgramTelegramIdRow || position == qwbzrqgramVerificationInfoRow || position == infoSectionRow || position == infoAffiliateRow) {", 1)
 bind_marker = "                    if (position == infoSectionRow) {"
 if data.count(bind_marker) != 1:
     raise SystemExit("Could not locate ProfileActivity shadow-text binding.")
-data = data.replace(bind_marker, """                    if (position == qwbzrqgramVerificationInfoRow) {
+data = data.replace(bind_marker, """                    if (position == qwbzrqgramTelegramIdRow) {
+                        cell.setText("Telegram ID: " + userId);
+                        cell.setFixedSize(0);
+                    } else if (position == qwbzrqgramVerificationInfoRow) {
                         cell.setText(org.telegram.messenger.QwbzrqgramVerification.profileNotice());
                         cell.setFixedSize(0);
                     } else if (position == infoSectionRow) {""", 1)
