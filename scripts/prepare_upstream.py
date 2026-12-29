@@ -299,6 +299,252 @@ public class QwbzrqgramSettingsActivity extends BaseFragment {
 }
 """, encoding="utf-8")
 
+
+# QWBZRQGRAM automation and ghost-mode integration.
+automation_file = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramAutomation.java"
+automation_file.write_text("""package org.telegram.messenger;
+
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import java.util.HashMap;
+import java.util.Map;
+import org.telegram.tgnet.TLRPC;
+
+/** Bounded, private-dialog-only local automations. */
+public final class QwbzrqgramAutomation {
+    private static final Handler handler = new Handler(Looper.getMainLooper());
+    private static final Map<Integer, Runnable> activeSpams = new HashMap<>();
+    private static final Map<Long, Integer> lastAutoReply = new HashMap<>();
+    private QwbzrqgramAutomation() {}
+
+    public static boolean handleCommand(int account, long dialogId, CharSequence raw) {
+        if (raw == null || !DialogObject.isUserDialog(dialogId)) return false;
+        String text = raw.toString().trim();
+        if (text.equalsIgnoreCase(".stop")) {
+            Runnable old = activeSpams.remove(account);
+            if (old != null) handler.removeCallbacks(old);
+            return true;
+        }
+        if (!text.startsWith(".spam ")) return false;
+        String body = text.substring(6).trim();
+        int split = body.lastIndexOf(' ');
+        if (split <= 0) return true;
+        String message = body.substring(0, split).trim();
+        int count;
+        try { count = Integer.parseInt(body.substring(split + 1).trim()); }
+        catch (Exception e) { return true; }
+        count = Math.max(1, Math.min(20, count));
+        if (message.isEmpty()) return true;
+        Runnable old = activeSpams.remove(account);
+        if (old != null) handler.removeCallbacks(old);
+        final int total = count;
+        final int[] sent = {0};
+        Runnable[] task = new Runnable[1];
+        task[0] = () -> {
+            if (sent[0] >= total || activeSpams.get(account) != task[0]) {
+                activeSpams.remove(account);
+                return;
+            }
+            SendMessagesHelper.getInstance(account).sendMessage(
+                SendMessagesHelper.SendMessageParams.of(message, dialogId));
+            sent[0]++;
+            if (sent[0] >= total) activeSpams.remove(account);
+            else handler.postDelayed(task[0], 500L);
+        };
+        activeSpams.put(account, task[0]);
+        handler.post(task[0]);
+        return true;
+    }
+
+    public static void onIncomingMessage(int account, MessageObject message) {
+        if (message == null || message.messageOwner == null || message.isOutOwner()
+                || !DialogObject.isUserDialog(message.getDialogId())
+                || !QwbzrqgramConfig.autoReplyEnabled()) return;
+        TLRPC.User self = UserConfig.getInstance(account).getCurrentUser();
+        if (self == null || !(self.status instanceof TLRPC.TL_userStatusOffline)) return;
+        long dialogId = message.getDialogId();
+        int id = message.getId();
+        synchronized (lastAutoReply) {
+            Integer previous = lastAutoReply.get(dialogId);
+            if (previous != null && previous == id) return;
+            lastAutoReply.put(dialogId, id);
+        }
+        String reply = QwbzrqgramConfig.autoReplyText();
+        if (!TextUtils.isEmpty(reply)) {
+            SendMessagesHelper.getInstance(account).sendMessage(
+                SendMessagesHelper.SendMessageParams.of(reply, dialogId));
+        }
+    }
+}
+""", encoding="utf-8")
+
+config_file = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramConfig.java"
+data = config_file.read_text(encoding="utf-8")
+data = data.replace('    private static final String KEY_HIDE_CHANNEL_ADS = "qwbzrqgram_hide_channel_ads";',
+'''    private static final String KEY_HIDE_CHANNEL_ADS = "qwbzrqgram_hide_channel_ads";
+    private static final String KEY_AUTO_REPLY = "qwbzrqgram_auto_reply";
+    private static final String KEY_AUTO_REPLY_TEXT = "qwbzrqgram_auto_reply_text";
+    private static final String KEY_GHOST_READS = "qwbzrqgram_ghost_reads";''')
+data = data.replace('\\n}\\n', '''
+    public static boolean autoReplyEnabled() {
+        return MessagesController.getGlobalMainSettings().getBoolean(KEY_AUTO_REPLY, false);
+    }
+    public static void setAutoReplyEnabled(boolean enabled) {
+        MessagesController.getGlobalMainSettings().edit().putBoolean(KEY_AUTO_REPLY, enabled).apply();
+    }
+    public static String autoReplyText() {
+        return MessagesController.getGlobalMainSettings().getString(KEY_AUTO_REPLY_TEXT, "Сейчас меня нет в сети. Я отвечу позже.");
+    }
+    public static void setAutoReplyText(String value) {
+        MessagesController.getGlobalMainSettings().edit().putString(KEY_AUTO_REPLY_TEXT, value).apply();
+    }
+    public static boolean hideReadReceipts() {
+        return MessagesController.getGlobalMainSettings().getBoolean(KEY_GHOST_READS, false);
+    }
+    public static void setHideReadReceipts(boolean enabled) {
+        MessagesController.getGlobalMainSettings().edit().putBoolean(KEY_GHOST_READS, enabled).apply();
+    }
+}
+''',1)
+config_file.write_text(data, encoding="utf-8")
+
+# Incoming-message hook: auto-reply only for private users, and only if Telegram's
+# current-user status is explicitly offline. Unknown status never triggers a reply.
+notifications = root / "TMessagesProj/src/main/java/org/telegram/messenger/NotificationsController.java"
+data = notifications.read_text(encoding="utf-8")
+needle = '                final MessageObject messageObject = messageObjects.get(i);'
+if data.count(needle) != 1: raise SystemExit("Could not safely locate incoming-message loop.")
+data = data.replace(needle, needle + '''
+                QwbzrqgramAutomation.onIncomingMessage(currentAccount, messageObject);''', 1)
+notifications.write_text(data, encoding="utf-8")
+
+# Command handling in the chat composer; commands are intercepted before normal send.
+chat = root / "TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java"
+data = chat.read_text(encoding="utf-8")
+needle = '        public void onMessageSend(CharSequence message, boolean notify, int scheduleDate, int scheduleRepeatPeriod, long payStars) {'
+if data.count(needle) != 1: raise SystemExit("Could not safely locate chat composer send callback.")
+data = data.replace(needle, needle + '''
+            if (scheduleDate == 0 && payStars == 0
+                    && org.telegram.messenger.QwbzrqgramAutomation.handleCommand(currentAccount, dialog_id, message)) {
+                if (chatActivityEnterView != null) chatActivityEnterView.setFieldText("");
+                return;
+            }''', 1)
+chat.write_text(data, encoding="utf-8")
+
+# Ghost mode: keep local unread state/UI behavior, but suppress outgoing read-history
+# and media-content acknowledgements for private user dialogs only.
+messages = root / "TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java"
+data = messages.read_text(encoding="utf-8")
+needle = '    private void completeReadTask(ReadTask task) {'
+if data.count(needle) != 1: raise SystemExit("Could not safely locate read-history network dispatch.")
+data = data.replace(needle, needle + '''
+        if (QwbzrqgramConfig.hideReadReceipts() && DialogObject.isUserDialog(task.dialogId)) {
+            return;
+        }''', 1)
+needle = '        if (messageObject.getId() < 0) {'
+if data.count(needle) != 1: raise SystemExit("Could not safely locate media read receipt dispatch.")
+data = data.replace(needle, '''        if (QwbzrqgramConfig.hideReadReceipts() && DialogObject.isUserDialog(dialogId)) {
+            return;
+        }
+''' + needle, 1)
+messages.write_text(data, encoding="utf-8")
+
+# Replace settings screen with clearly separated Automation and Ghost Mode sections.
+settings_page = root / "TMessagesProj/src/main/java/org/telegram/ui/QwbzrqgramSettingsActivity.java"
+settings_page.write_text("""package org.telegram.ui;
+
+import android.content.Context;
+import android.graphics.Color;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.QwbzrqgramConfig;
+import org.telegram.messenger.R;
+import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Cells.HeaderCell;
+import org.telegram.ui.Cells.TextCheckCell;
+import org.telegram.ui.Components.LayoutHelper;
+
+public class QwbzrqgramSettingsActivity extends BaseFragment {
+    @Override
+    public View createView(Context context) {
+        setHasOwnBackground(true);
+        actionBar.setBackButtonImage(R.drawable.ic_ab_back);
+        actionBar.setBackButtonContentDescription(LocaleController.getString(R.string.AccDescrGoBack));
+        actionBar.setTitle(LocaleController.getString(R.string.QwbzrqgramSettings));
+        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+            @Override public void onItemClick(int id) { if (id == -1) finishFragment(); }
+        });
+        LinearLayout content = new LinearLayout(context);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
+
+        HeaderCell automationHeader = new HeaderCell(context);
+        automationHeader.setText("Автоматизация");
+        content.addView(automationHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40));
+
+        TextCheckCell autoReply = new TextCheckCell(context);
+        autoReply.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        autoReply.setTextAndCheck("Автоответчик (только когда не в сети)", QwbzrqgramConfig.autoReplyEnabled(), false);
+        autoReply.setOnClickListener(v -> {
+            boolean enabled = !QwbzrqgramConfig.autoReplyEnabled();
+            QwbzrqgramConfig.setAutoReplyEnabled(enabled);
+            autoReply.setChecked(enabled);
+        });
+        content.addView(autoReply, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 50));
+
+        EditText replyText = new EditText(context);
+        replyText.setSingleLine(false);
+        replyText.setMinLines(2);
+        replyText.setText(QwbzrqgramConfig.autoReplyText());
+        replyText.setHint("Текст автоответа");
+        replyText.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        replyText.setHintTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+        replyText.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        replyText.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(8), AndroidUtilities.dp(16), AndroidUtilities.dp(8));
+        content.addView(replyText, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 72));
+        replyText.setOnFocusChangeListener((v, focused) -> {
+            if (!focused) QwbzrqgramConfig.setAutoReplyText(replyText.getText().toString().trim());
+        });
+
+        HeaderCell ghostHeader = new HeaderCell(context);
+        ghostHeader.setText("Режим призрака");
+        content.addView(ghostHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40));
+
+        TextCheckCell ghostReads = new TextCheckCell(context);
+        ghostReads.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        ghostReads.setTextAndCheck("Не отправлять отметки о прочтении", QwbzrqgramConfig.hideReadReceipts(), false);
+        ghostReads.setOnClickListener(v -> {
+            boolean enabled = !QwbzrqgramConfig.hideReadReceipts();
+            QwbzrqgramConfig.setHideReadReceipts(enabled);
+            ghostReads.setChecked(enabled);
+        });
+        content.addView(ghostReads, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 50));
+
+        HeaderCell otherHeader = new HeaderCell(context);
+        otherHeader.setText("Другое");
+        content.addView(otherHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40));
+        TextCheckCell hideChannelAds = new TextCheckCell(context);
+        hideChannelAds.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        hideChannelAds.setTextAndCheck(LocaleController.getString(R.string.QwbzrqgramHideChannelAds), QwbzrqgramConfig.hideChannelAds(), false);
+        hideChannelAds.setOnClickListener(v -> {
+            boolean enabled = !QwbzrqgramConfig.hideChannelAds();
+            QwbzrqgramConfig.setHideChannelAds(enabled);
+            hideChannelAds.setChecked(enabled);
+        });
+        content.addView(hideChannelAds, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 50));
+        fragmentView = content;
+        return fragmentView;
+    }
+}
+""", encoding="utf-8")
+
 print("Patched upstream preparation script with app-name localization, QWBZRQGRAM settings page, and default-on channel sponsored-message filtering.");
 
 icon = root / "TMessagesProj/src/main/res/drawable/qwbzrqgram_launcher.xml"
