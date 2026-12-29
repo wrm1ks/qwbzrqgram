@@ -1237,11 +1237,7 @@ commands_data = commands_path.read_text(encoding="utf-8")
 help_marker = '''        addCommand(context, items, ".stop",
                 "Останавливает текущую последовательность отправки сообщений.");'''
 help_replacement = '''        addCommand(context, items, ".stop",
-                "Останавливает текущую последовательность отправки сообщений.");
-        addCommand(context, items, ".verify [Telegram ID]",
-                "Выдать галочку пользователю. Только из «Избранного» и при наличии администраторского токена.");
-        addCommand(context, items, ".unverify [Telegram ID]",
-                "Снять галочку с пользователя. Только из «Избранного» и при наличии администраторского токена.");'''
+                "Останавливает текущую последовательность отправки сообщений.");'''
 if commands_data.count(help_marker) != 1:
     raise SystemExit("Could not safely update commands help.")
 commands_path.write_text(commands_data.replace(help_marker, help_replacement, 1), encoding="utf-8")
