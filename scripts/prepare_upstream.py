@@ -308,6 +308,7 @@ automation_file.write_text("""package org.telegram.messenger;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import org.telegram.tgnet.TLRPC;
@@ -317,6 +318,7 @@ public final class QwbzrqgramAutomation {
     private static final Handler handler = new Handler(Looper.getMainLooper());
     private static final Map<Integer, Runnable> activeSpams = new HashMap<>();
     private static final Map<Long, Integer> lastAutoReply = new HashMap<>();
+
     private QwbzrqgramAutomation() {}
 
     public static boolean handleCommand(int account, long dialogId, CharSequence raw) {
@@ -328,15 +330,30 @@ public final class QwbzrqgramAutomation {
             return true;
         }
         if (!text.startsWith(".spam ")) return false;
+
         String body = text.substring(6).trim();
         int split = body.lastIndexOf(' ');
         if (split <= 0) return true;
         String message = body.substring(0, split).trim();
         int count;
-        try { count = Integer.parseInt(body.substring(split + 1).trim()); }
-        catch (Exception e) { return true; }
-        count = Math.max(1, Math.min(20, count));
+        try {
+            count = Integer.parseInt(body.substring(split + 1).trim());
+        } catch (Exception e) {
+            return true;
+        }
         if (message.isEmpty()) return true;
+        count = Math.max(1, Math.min(20, count));
+
+        // ChatActivityEnterView has already submitted the command as a normal
+        // outgoing message before its delegate is called. Wait for that exact
+        // message to be accepted by Telegram, delete it for both participants,
+        // and only then begin the requested sequence.
+        PendingCommand pending = new PendingCommand(account, dialogId, text, message, count);
+        pending.register();
+        return true;
+    }
+
+    private static void startSpam(int account, long dialogId, String message, int count) {
         Runnable old = activeSpams.remove(account);
         if (old != null) handler.removeCallbacks(old);
         final int total = count;
@@ -348,14 +365,50 @@ public final class QwbzrqgramAutomation {
                 return;
             }
             SendMessagesHelper.getInstance(account).sendMessage(
-                SendMessagesHelper.SendMessageParams.of(message, dialogId));
+                    SendMessagesHelper.SendMessageParams.of(message, dialogId));
             sent[0]++;
             if (sent[0] >= total) activeSpams.remove(account);
             else handler.postDelayed(task[0], 300L);
         };
         activeSpams.put(account, task[0]);
         handler.post(task[0]);
-        return true;
+    }
+
+    private static final class PendingCommand implements NotificationCenter.NotificationCenterDelegate {
+        private final int account;
+        private final long dialogId;
+        private final String command;
+        private final String message;
+        private final int count;
+        private boolean finished;
+
+        PendingCommand(int account, long dialogId, String command, String message, int count) {
+            this.account = account;
+            this.dialogId = dialogId;
+            this.command = command;
+            this.message = message;
+            this.count = count;
+        }
+
+        void register() {
+            NotificationCenter.getInstance(account).addObserver(this, NotificationCenter.messageReceivedByServer);
+        }
+
+        @Override
+        public void didReceivedNotification(int id, int eventAccount, Object... args) {
+            if (finished || id != NotificationCenter.messageReceivedByServer || args == null || args.length < 4) return;
+            if (!(args[3] instanceof Long) || ((Long) args[3]) != dialogId) return;
+            if (!(args[2] instanceof TLRPC.Message)) return;
+            TLRPC.Message sent = (TLRPC.Message) args[2];
+            if (sent.message == null || !command.equals(sent.message.trim())) return;
+            finished = true;
+            NotificationCenter.getInstance(account).removeObserver(this, NotificationCenter.messageReceivedByServer);
+
+            ArrayList<Integer> ids = new ArrayList<>();
+            ids.add((Integer) args[1]);
+            MessagesController.getInstance(account).deleteMessages(ids, null, null, dialogId, 0, true, 0);
+            startSpam(account, dialogId, message, count);
+        }
     }
 
     public static void onIncomingMessage(int account, MessageObject message) {
@@ -374,7 +427,7 @@ public final class QwbzrqgramAutomation {
         String reply = QwbzrqgramConfig.autoReplyText();
         if (!TextUtils.isEmpty(reply)) {
             SendMessagesHelper.getInstance(account).sendMessage(
-                SendMessagesHelper.SendMessageParams.of(reply, dialogId));
+                    SendMessagesHelper.SendMessageParams.of(reply, dialogId));
         }
     }
 }
