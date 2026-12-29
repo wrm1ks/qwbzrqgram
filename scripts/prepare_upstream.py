@@ -1009,7 +1009,7 @@ data = profile.read_text(encoding="utf-8")
 recycle_marker = "                    TextDetailCell detailCell = (TextDetailCell) holder.itemView;"
 if data.count(recycle_marker) != 1:
     raise SystemExit("Could not safely locate ProfileActivity detail-cell binding.")
-data = data.replace(recycle_marker, recycle_marker + "\\n                    detailCell.setOnClickListener(null);", 1)
+data = data.replace(recycle_marker, recycle_marker + "\n                    detailCell.setOnClickListener(null);", 1)
 update_rows_marker = "    private void updateRowsIds() {"
 if data.count(update_rows_marker) != 1:
     raise SystemExit("Could not locate ProfileActivity row builder for verification notice.")
