@@ -999,8 +999,123 @@ profile_needle = "                nameTextView.setText(newString);"
 if data.count(profile_needle) != 1:
     raise SystemExit("Could not safely locate profile name assignment for verification badge.")
 data = data.replace(profile_needle, """                nameTextView.setText(org.telegram.messenger.QwbzrqgramVerification.decorate(
-                        userId, newString, Theme.getColor(Theme.key_profile_title)));""", 1)
+                        userId, org.telegram.messenger.QwbzrqgramPremium.decorate(userId, newString), Theme.getColor(Theme.key_profile_title)));""", 1)
 profile.write_text(data, encoding="utf-8")
+
+
+# Independent QWBZRQGRAM Premium membership and badge.
+premium_java = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramPremium.java"
+premium_java.write_text("""package org.telegram.messenger;
+
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Color;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ReplacementSpan;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class QwbzrqgramPremium {
+    private static final String ENDPOINT = "https://qwbzrqgram.s6229378.workers.dev/v1/premium";
+    private static final Set<Long> MEMBERS = Collections.synchronizedSet(new HashSet<>());
+    private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
+    private static volatile long lastRefresh;
+    private static volatile boolean loaded;
+    private static volatile boolean running;
+    private QwbzrqgramPremium() {}
+
+    public static boolean isPremium(long userId) {
+        refreshIfNeeded();
+        return MEMBERS.contains(userId);
+    }
+
+    public static CharSequence decorate(long userId, CharSequence name) {
+        if (name == null || !isPremium(userId)) return name;
+        SpannableStringBuilder result = new SpannableStringBuilder(name);
+        int start = result.length();
+        result.append("  \\uFFFC");
+        result.setSpan(new PremiumBadgeSpan(), start + 2, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return result;
+    }
+
+    private static void refreshIfNeeded() {
+        long now = System.currentTimeMillis();
+        if (running || (loaded && now - lastRefresh < 60000)) return;
+        synchronized (QwbzrqgramPremium.class) {
+            if (running || (loaded && now - lastRefresh < 60000)) return;
+            running = true;
+        }
+        EXECUTOR.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(ENDPOINT).openConnection();
+                connection.setConnectTimeout(5000);
+                connection.setReadTimeout(5000);
+                StringBuilder body = new StringBuilder();
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) body.append(line);
+                }
+                org.json.JSONArray ids = new org.json.JSONObject(body.toString()).optJSONArray("ids");
+                Set<Long> updated = new HashSet<>();
+                if (ids != null) for (int i = 0; i < ids.length(); i++) {
+                    try { updated.add(Long.parseLong(ids.getString(i))); } catch (Exception ignored) {}
+                }
+                MEMBERS.clear();
+                MEMBERS.addAll(updated);
+                loaded = true;
+                lastRefresh = System.currentTimeMillis();
+            } catch (Exception ignored) {
+            } finally {
+                if (connection != null) connection.disconnect();
+                running = false;
+            }
+        });
+    }
+
+    private static final class PremiumBadgeSpan extends ReplacementSpan {
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint star = new Paint(Paint.ANTI_ALIAS_FLAG);
+        PremiumBadgeSpan() {
+            fill.setColor(Color.rgb(151, 92, 245));
+            fill.setStyle(Paint.Style.FILL);
+            star.setColor(Color.WHITE);
+            star.setStyle(Paint.Style.STROKE);
+            star.setStrokeWidth(AndroidUtilities.dp(1.25f));
+            star.setStrokeJoin(Paint.Join.ROUND);
+            star.setStrokeCap(Paint.Cap.ROUND);
+        }
+        @Override public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
+            return AndroidUtilities.dp(15);
+        }
+        @Override public void draw(Canvas canvas, CharSequence text, int start, int end, float x, int top, int y, int bottom, Paint paint) {
+            float cx = x + AndroidUtilities.dp(7.5f);
+            float cy = (top + bottom) / 2f;
+            canvas.drawCircle(cx, cy, AndroidUtilities.dp(6.7f), fill);
+            Path p = new Path();
+            for (int i = 0; i < 10; i++) {
+                double angle = -Math.PI / 2 + i * Math.PI / 5;
+                float r = AndroidUtilities.dp(i % 2 == 0 ? 3.8f : 1.8f);
+                float px = cx + (float)Math.cos(angle) * r;
+                float py = cy + (float)Math.sin(angle) * r;
+                if (i == 0) p.moveTo(px, py); else p.lineTo(px, py);
+            }
+            p.close();
+            canvas.drawPath(p, star);
+        }
+    }
+}
+""", encoding="utf-8")
 
 # Add a native verification notice row to the lower information section of verified profiles.
 data = profile.read_text(encoding="utf-8")
@@ -1064,6 +1179,9 @@ data = data.replace(dialog_needle, dialog_needle + """
                 nameStringFinal = org.telegram.messenger.QwbzrqgramVerification.decorate(
                         currentDialogId, nameStringFinal,
                         Theme.getColor(Theme.key_chats_name, resourcesProvider));
+            }
+            if (currentDialogId > 0) {
+                nameStringFinal = org.telegram.messenger.QwbzrqgramPremium.decorate(currentDialogId, nameStringFinal);
             }""", 1)
 dialog.write_text(data, encoding="utf-8")
 
@@ -1268,6 +1386,17 @@ if "QwbzrqgramConfig.adminToken()" not in settings_data:
     if settings_data.count(settings_marker) != 1:
         raise SystemExit("Could not safely locate QWBZRQGRAM settings page end.")
     admin_settings = """
+        HeaderCell premiumHeader = new HeaderCell(context);
+        premiumHeader.setText("QWBZRQGRAM Premium");
+        content.addView(premiumHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40));
+
+        TextView premiumInfo = new TextView(context);
+        premiumInfo.setText("Собственный статус QWBZRQGRAM: отдельный значок в профиле и списке чатов. Выдаётся администратором бессрочно.");
+        premiumInfo.setTextSize(14);
+        premiumInfo.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        premiumInfo.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(8), AndroidUtilities.dp(16), AndroidUtilities.dp(12));
+        content.addView(premiumInfo, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
         HeaderCell adminHeader = new HeaderCell(context);
         adminHeader.setText("Токен");
         content.addView(adminHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40));
