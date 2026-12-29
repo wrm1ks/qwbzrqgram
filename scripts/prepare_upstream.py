@@ -1249,4 +1249,18 @@ if commands_data.count(help_marker) != 1:
 commands_path.write_text(commands_data.replace(help_marker, help_replacement, 1), encoding="utf-8")
 
 
+
+# Keep the Christmas Bear visible in the regular Telegram gift catalog even
+# when the account's gift display preferences hide unlimited gifts. The actual
+# StarGift object, original animation, and native send sheet remain Telegram-owned.
+gift_sheet = root / "TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftSheet.java"
+gift_sheet_data = gift_sheet.read_text(encoding="utf-8")
+gift_filter_marker = "            gifts = gifts.stream().filter(gift -> {"
+gift_filter_replacement = """            gifts = gifts.stream().filter(gift -> {
+                if (gift.id == 5868290979907241513L) return true; // Christmas Bear catalog visibility"""
+if gift_sheet_data.count(gift_filter_marker) != 1:
+    raise SystemExit("Could not safely locate Telegram gift catalog filtering.")
+if "5868290979907241513L" not in gift_sheet_data:
+    gift_sheet.write_text(gift_sheet_data.replace(gift_filter_marker, gift_filter_replacement, 1), encoding="utf-8")
+
 print(f"Prepared QWBZRQGRAM release signing and branding (version {version_name}, code {version_code}).")
