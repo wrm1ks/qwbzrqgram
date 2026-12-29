@@ -1,16 +1,22 @@
 # Qwbzrqgram verification API
 
-This Worker exposes a public read-only list of verified Telegram numeric user IDs and a protected admin endpoint.
+Cloudflare Worker for the shared Qwbzrqgram verification list.
 
-## Cloudflare setup
+## Deploy from GitHub
 
-1. In Cloudflare, open **Workers & Pages** and create a Worker named `qwbzrqgram-verification`.
-2. Create a KV namespace, for example `QWBZRQGRAM_VERIFIED_USERS`.
-3. Open the Worker **Settings → Bindings**, add a **KV namespace** binding:
-   - Variable name: `VERIFIED_USERS`
-   - KV namespace: `QWBZRQGRAM_VERIFIED_USERS`
-4. In **Settings → Variables and Secrets**, add a secret named `ADMIN_TOKEN`. Generate a long random value and keep it private. Do not put it in the Android app or public repository.
-5. Paste the contents of `worker.js` into the Worker editor and deploy.
+The Worker source is in this directory. Connect the Cloudflare Worker to this repository so pushes to the selected branch deploy automatically.
+
+1. In Cloudflare, create a KV namespace named `QWBZRQGRAM_VERIFIED_USERS`.
+2. Open the namespace details and copy its **Namespace ID**.
+3. Edit `verification-api/wrangler.toml` in this repository. Replace `REPLACE_WITH_KV_NAMESPACE_ID` with the real Namespace ID, then commit the change.
+4. In Cloudflare, open **Workers & Pages → Create application → Workers → Import a repository**.
+5. Connect GitHub and select `wrm1ks/qwbzrqgram`.
+6. Set the Worker name to `qwbzrqgram-verification`, production branch to `main`, and the root directory to `verification-api`.
+7. Set the deploy command to `npx wrangler deploy`. No build command is required.
+8. Complete the setup and deploy.
+9. In the Worker settings, add a secret named `ADMIN_TOKEN` with a long random value. Keep it private; never commit it or put it in the Android app.
+
+If Cloudflare asks to install its GitHub app, grant access only to the `qwbzrqgram` repository.
 
 ## API
 
@@ -21,6 +27,6 @@ This Worker exposes a public read-only list of verified Telegram numeric user ID
 
 The admin token must only be used from a trusted admin environment. Never embed it in Qwbzrqgram APK: APK contents can be inspected. The read endpoint is public, so the verified numeric IDs can be retrieved by anyone who knows the URL.
 
-## Important
+## Current scope
 
 This is the backend foundation only. The Android client still needs to fetch this endpoint and display the badge in chat rows and profiles. Admin Telegram commands should not be enabled until there is a secure way to authenticate the administrator without shipping the secret in the app.
