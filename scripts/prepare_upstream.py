@@ -351,7 +351,7 @@ public final class QwbzrqgramAutomation {
                 SendMessagesHelper.SendMessageParams.of(message, dialogId));
             sent[0]++;
             if (sent[0] >= total) activeSpams.remove(account);
-            else handler.postDelayed(task[0], 500L);
+            else handler.postDelayed(task[0], 300L);
         };
         activeSpams.put(account, task[0]);
         handler.post(task[0]);
@@ -393,6 +393,7 @@ data = data.replace('\n}\n', '''
     }
     public static void setAutoReplyEnabled(boolean enabled) {
         MessagesController.getGlobalMainSettings().edit().putBoolean(KEY_AUTO_REPLY, enabled).apply();
+        ApplicationLoader.startPushService();
     }
     public static String autoReplyText() {
         return MessagesController.getGlobalMainSettings().getString(KEY_AUTO_REPLY_TEXT, "Сейчас меня нет в сети. Я отвечу позже.");
@@ -410,6 +411,85 @@ data = data.replace('\n}\n', '''
 ''',1)
 config_file.write_text(data, encoding="utf-8")
 
+
+# Reuse Telegram's built-in keep-alive service while offline auto-reply is enabled.
+application_loader = root / "TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java"
+data = application_loader.read_text(encoding="utf-8")
+service_marker = """        if (enabled) {
+            try {
+                applicationContext.startService(new Intent(applicationContext, NotificationsService.class));"""
+if data.count(service_marker) != 1:
+    raise SystemExit("Could not safely locate Telegram keep-alive service startup.")
+data = data.replace(service_marker, """        enabled = enabled || QwbzrqgramConfig.autoReplyEnabled();
+""" + service_marker, 1)
+application_loader.write_text(data, encoding="utf-8")
+
+commands_page = root / "TMessagesProj/src/main/java/org/telegram/ui/QwbzrqgramCommandsActivity.java"
+commands_page.write_text("""package org.telegram.ui;
+
+import android.content.Context;
+import android.graphics.Typeface;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.R;
+import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.Theme;
+
+public class QwbzrqgramCommandsActivity extends BaseFragment {
+    private void addCommand(Context context, LinearLayout layout, String command, String description) {
+        TextView title = new TextView(context);
+        title.setText(command);
+        title.setTextSize(16);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        title.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(12), AndroidUtilities.dp(16), AndroidUtilities.dp(2));
+        layout.addView(title);
+
+        TextView info = new TextView(context);
+        info.setText(description);
+        info.setTextSize(14);
+        info.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+        info.setPadding(AndroidUtilities.dp(16), 0, AndroidUtilities.dp(16), AndroidUtilities.dp(14));
+        layout.addView(info);
+    }
+
+    @Override
+    public View createView(Context context) {
+        setHasOwnBackground(true);
+        actionBar.setBackButtonImage(R.drawable.ic_ab_back);
+        actionBar.setBackButtonContentDescription(LocaleController.getString(R.string.AccDescrGoBack));
+        actionBar.setTitle("Команды");
+        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+            @Override
+            public void onItemClick(int id) {
+                if (id == -1) finishFragment();
+            }
+        });
+
+        LinearLayout items = new LinearLayout(context);
+        items.setOrientation(LinearLayout.VERTICAL);
+        items.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        addCommand(context, items, ".spam [сообщение] [кол-во раз]",
+                "Отправляет указанное сообщение несколько раз в текущий личный чат или в «Избранное». Максимум — 20 отправок, интервал — 300 мс. Саму команду клиент не отправляет в чат.");
+        addCommand(context, items, ".stop",
+                "Останавливает текущую последовательность отправки сообщений.");
+
+        ScrollView scroll = new ScrollView(context);
+        scroll.setFillViewport(true);
+        scroll.addView(items);
+        scroll.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        fragmentView = scroll;
+        return fragmentView;
+    }
+}
+""", encoding="utf-8")
+
 # Incoming-message hook: auto-reply only for private users, and only if Telegram's
 # current-user status is explicitly offline. Unknown status never triggers a reply.
 notifications = root / "TMessagesProj/src/main/java/org/telegram/messenger/NotificationsController.java"
@@ -426,10 +506,16 @@ data = chat.read_text(encoding="utf-8")
 needle = '        public void onMessageSend(CharSequence message, boolean notify, int scheduleDate, int scheduleRepeatPeriod, long payStars) {'
 if data.count(needle) < 1: raise SystemExit("Could not safely locate chat composer send callback.")
 data = data.replace(needle, needle + '''
-            if (scheduleDate == 0 && payStars == 0
-                    && org.telegram.messenger.QwbzrqgramAutomation.handleCommand(currentAccount, dialog_id, message)) {
-                if (chatActivityEnterView != null) chatActivityEnterView.setFieldText("");
-                return;
+            if (scheduleDate == 0 && payStars == 0 && message != null) {
+                String qwbzrqgramCommand = message.toString().trim();
+                boolean isQwbzrqgramCommand = qwbzrqgramCommand.equalsIgnoreCase(".stop")
+                        || qwbzrqgramCommand.startsWith(".spam ");
+                if (isQwbzrqgramCommand && chatActivityEnterView != null) {
+                    chatActivityEnterView.setFieldText("");
+                }
+                if (org.telegram.messenger.QwbzrqgramAutomation.handleCommand(currentAccount, dialog_id, message)) {
+                    return;
+                }
             }''', 1)
 chat.write_text(data, encoding="utf-8")
 
@@ -458,6 +544,7 @@ import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.QwbzrqgramConfig;
 import org.telegram.messenger.R;
@@ -485,6 +572,17 @@ public class QwbzrqgramSettingsActivity extends BaseFragment {
         HeaderCell automationHeader = new HeaderCell(context);
         automationHeader.setText("Автоматизация");
         content.addView(automationHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40));
+
+        TextView commandsRow = new TextView(context);
+        commandsRow.setText("Команды");
+        commandsRow.setTextSize(16);
+        commandsRow.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        commandsRow.setGravity(Gravity.CENTER_VERTICAL);
+        commandsRow.setPadding(AndroidUtilities.dp(16), 0, AndroidUtilities.dp(16), 0);
+        commandsRow.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        commandsRow.setMinHeight(AndroidUtilities.dp(50));
+        commandsRow.setOnClickListener(v -> presentFragment(new QwbzrqgramCommandsActivity()));
+        content.addView(commandsRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 50));
 
         TextCheckCell autoReply = new TextCheckCell(context);
         autoReply.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
