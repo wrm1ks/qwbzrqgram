@@ -138,6 +138,12 @@ if data.count(app_title_line) != 1 or data.count(logo_span) != 1:
     raise SystemExit("Could not safely locate the main chat-list title and Telegram wordmark.")
 data = data.replace(app_title_line, '                SpannableStringBuilder ssb = new SpannableStringBuilder("Qwbzrqgram");', 1)
 data = data.replace(logo_span, "// QWBZRQGRAM: show the client name as plain text, without Telegram's logo image.", 1)
+# Force the final ActionBar title immediately before it is applied. This clears any
+# upstream spans or localized title text and guarantees the visible wordmark.
+title_apply_line = "                actionBar.setTitle(ssb, statusDrawable);"
+if data.count(title_apply_line) != 1:
+    raise SystemExit("Could not safely locate the final main chat-list title assignment.")
+data = data.replace(title_apply_line, '                ssb.clear();\n                ssb.append("Qwbzrqgram");\n' + title_apply_line, 1)
 dialogs_activity.write_text(data, encoding="utf-8")
 
 # Add QWBZRQGRAM settings entry to Telegram's main Settings screen.
