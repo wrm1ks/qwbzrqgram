@@ -55,7 +55,28 @@ export default {
 
     if (request.method === "GET" && url.pathname === "/v1/premium") {
       const ids = await env.VERIFIED_USERS.get("premium_users_v1", "json") || [];
-      return json({ ids, updated_at: new Date().toISOString() });
+      const profileEmojis = await env.VERIFIED_USERS.get("premium_profile_emojis_v1", "json") || {};
+      return json({ ids, profile_emojis: profileEmojis, updated_at: new Date().toISOString() });
+    }
+
+    if (request.method === "POST" && url.pathname === "/v1/admin/premium/emoji") {
+      const auth = request.headers.get("authorization") || "";
+      const configuredToken = String(env.ADMIN_TOKEN || "").trim();
+      const suppliedToken = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+      if (!configuredToken) return json({ error: "admin_token_not_configured" }, 500);
+      if (!suppliedToken || suppliedToken !== configuredToken) return json({ error: "authorization_mismatch" }, 401);
+      let body;
+      try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+      const id = validId(body.user_id);
+      const emoji = typeof body.emoji === "string" ? body.emoji.trim() : "";
+      if (!id || (emoji && (emoji.length > 16 || /[\\u0000-\\u001f]/u.test(emoji)))) {
+        return json({ error: "expected user_id and a single short emoji (or empty to clear)" }, 400);
+      }
+      const key = "premium_profile_emojis_v1";
+      const values = await env.VERIFIED_USERS.get(key, "json") || {};
+      if (emoji) values[id] = emoji; else delete values[id];
+      await env.VERIFIED_USERS.put(key, JSON.stringify(values));
+      return json({ ok: true, user_id: id, emoji });
     }
 
     if (request.method === "POST" && url.pathname === "/v1/admin/premium") {
