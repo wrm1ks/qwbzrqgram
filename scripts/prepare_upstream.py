@@ -387,7 +387,7 @@ data = data.replace('    private static final String KEY_HIDE_CHANNEL_ADS = "qwb
     private static final String KEY_AUTO_REPLY = "qwbzrqgram_auto_reply";
     private static final String KEY_AUTO_REPLY_TEXT = "qwbzrqgram_auto_reply_text";
     private static final String KEY_GHOST_READS = "qwbzrqgram_ghost_reads";''')
-data = data.replace('\\n}\\n', '''
+data = data.replace('\n}\n', '''
     public static boolean autoReplyEnabled() {
         return MessagesController.getGlobalMainSettings().getBoolean(KEY_AUTO_REPLY, false);
     }
@@ -443,12 +443,7 @@ data = data.replace(needle, needle + '''
         if (QwbzrqgramConfig.hideReadReceipts() && DialogObject.isUserDialog(task.dialogId)) {
             return;
         }''', 1)
-needle = '        if (messageObject.getId() < 0) {'
-if data.count(needle) != 1: raise SystemExit("Could not safely locate media read receipt dispatch.")
-data = data.replace(needle, '''        if (QwbzrqgramConfig.hideReadReceipts() && DialogObject.isUserDialog(dialogId)) {
-            return;
-        }
-''' + needle, 1)
+# Voice-message and video-circle viewing receipts are intentionally left unchanged.
 messages.write_text(data, encoding="utf-8")
 
 # Replace settings screen with clearly separated Automation and Ghost Mode sections.
