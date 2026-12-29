@@ -957,4 +957,186 @@ data = data.replace(dialog_needle, dialog_needle + """
 dialog.write_text(data, encoding="utf-8")
 
 
+
+
+# QWBZRQGRAM administrator verification commands.
+# The bearer token is entered by the owner in app settings; it is never bundled
+# into the APK or source. Only Saved Messages can invoke these commands.
+config_marker = '''    public static void setHideChannelAds(boolean enabled) {
+        MessagesController.getGlobalMainSettings()
+                .edit()
+                .putBoolean(KEY_HIDE_CHANNEL_ADS, enabled)
+                .apply();
+    }
+}'''
+config_replacement = '''    public static void setHideChannelAds(boolean enabled) {
+        MessagesController.getGlobalMainSettings()
+                .edit()
+                .putBoolean(KEY_HIDE_CHANNEL_ADS, enabled)
+                .apply();
+    }
+
+    private static final String KEY_ADMIN_TOKEN = "qwbzrqgram_admin_token";
+
+    public static String adminToken() {
+        return MessagesController.getGlobalMainSettings().getString(KEY_ADMIN_TOKEN, "");
+    }
+
+    public static void setAdminToken(String token) {
+        MessagesController.getGlobalMainSettings().edit()
+                .putString(KEY_ADMIN_TOKEN, token == null ? "" : token.trim()).apply();
+    }
+}'''
+config_path = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramConfig.java"
+config_data = config_path.read_text(encoding="utf-8")
+if config_data.count(config_marker) != 1:
+    raise SystemExit("Could not safely add administrator-token preference.")
+config_path.write_text(config_data.replace(config_marker, config_replacement, 1), encoding="utf-8")
+
+admin_java = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramVerificationAdmin.java"
+admin_java.write_text("""package org.telegram.messenger;
+
+import android.widget.Toast;
+import org.json.JSONObject;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
+public final class QwbzrqgramVerificationAdmin {
+    private static final String ENDPOINT = "https://qwbzrqgram.s6229378.workers.dev/v1/admin/verify";
+    private QwbzrqgramVerificationAdmin() {}
+
+    public static void execute(String userId, boolean verified) {
+        final String token = QwbzrqgramConfig.adminToken();
+        if (token == null || token.trim().isEmpty()) {
+            show("Сначала укажи ADMIN_TOKEN в настройках Qwbzrqgram");
+            return;
+        }
+        if (userId == null || !userId.matches("\\\\d{5,20}")) {
+            show("Неверный Telegram ID");
+            return;
+        }
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            String result;
+            try {
+                connection = (HttpURLConnection) new URL(ENDPOINT).openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(8000);
+                connection.setReadTimeout(8000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                connection.setRequestProperty("Authorization", "Bearer " + token);
+                JSONObject body = new JSONObject();
+                body.put("user_id", userId);
+                body.put("verified", verified);
+                byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+                try (OutputStream out = connection.getOutputStream()) { out.write(bytes); }
+                int status = connection.getResponseCode();
+                result = status >= 200 && status < 300
+                        ? (verified ? "Галочка выдана" : "Галочка снята")
+                        : status == 401 ? "Cloudflare отклонил ADMIN_TOKEN"
+                        : "Ошибка сервера: HTTP " + status;
+            } catch (Exception e) {
+                result = "Не удалось связаться с сервером";
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+            show(result);
+        }).start();
+    }
+
+    private static void show(String message) {
+        AndroidUtilities.runOnUIThread(() ->
+                Toast.makeText(ApplicationLoader.applicationContext, message, Toast.LENGTH_LONG).show());
+    }
+}
+""", encoding="utf-8")
+
+automation_path = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramAutomation.java"
+automation_data = automation_path.read_text(encoding="utf-8")
+automation_marker = '''        String text = raw.toString().trim();
+        if (text.equalsIgnoreCase(".stop")) {'''
+automation_replacement = '''        String text = raw.toString().trim();
+        long selfId = UserConfig.getInstance(account).getClientUserId();
+        if (dialogId == selfId && (text.startsWith(".verify ") || text.startsWith(".unverify "))) {
+            boolean verified = text.startsWith(".verify ");
+            String targetId = text.substring(verified ? 8 : 10).trim();
+            QwbzrqgramVerificationAdmin.execute(targetId, verified);
+            return true;
+        }
+        if (text.equalsIgnoreCase(".stop")) {'''
+if automation_data.count(automation_marker) != 1:
+    raise SystemExit("Could not safely add .verify/.unverify command handling.")
+automation_path.write_text(automation_data.replace(automation_marker, automation_replacement, 1), encoding="utf-8")
+
+chat_path = root / "TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java"
+chat_data = chat_path.read_text(encoding="utf-8")
+chat_marker = '''                boolean isQwbzrqgramCommand = qwbzrqgramCommand.equalsIgnoreCase(".stop")
+                        || qwbzrqgramCommand.startsWith(".spam ");'''
+chat_replacement = '''                boolean isQwbzrqgramCommand = qwbzrqgramCommand.equalsIgnoreCase(".stop")
+                        || qwbzrqgramCommand.startsWith(".spam ")
+                        || qwbzrqgramCommand.startsWith(".verify ")
+                        || qwbzrqgramCommand.startsWith(".unverify ");'''
+if chat_data.count(chat_marker) != 1:
+    raise SystemExit("Could not safely register verification commands in chat composer.")
+chat_path.write_text(chat_data.replace(chat_marker, chat_replacement, 1), encoding="utf-8")
+
+settings_path = root / "TMessagesProj/src/main/java/org/telegram/ui/QwbzrqgramSettingsActivity.java"
+settings_data = settings_path.read_text(encoding="utf-8")
+settings_marker = '''        content.addView(hideChannelAds, LayoutHelper.createFrame(
+                LayoutHelper.MATCH_PARENT, 50, Gravity.TOP
+        ));
+
+        fragmentView = content;'''
+settings_replacement = '''        content.addView(hideChannelAds, LayoutHelper.createFrame(
+                LayoutHelper.MATCH_PARENT, 50, Gravity.TOP
+        ));
+
+        HeaderCell adminHeader = new HeaderCell(context);
+        adminHeader.setText("Администрирование верификации");
+        content.addView(adminHeader, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 40, Gravity.TOP));
+
+        EditText adminToken = new EditText(context);
+        adminToken.setSingleLine(true);
+        adminToken.setText(QwbzrqgramConfig.adminToken());
+        adminToken.setHint("ADMIN_TOKEN Cloudflare");
+        adminToken.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        adminToken.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        adminToken.setHintTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+        adminToken.setPadding(AndroidUtilities.dp(16), 0, AndroidUtilities.dp(16), 0);
+        content.addView(adminToken, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 52, Gravity.TOP));
+        adminToken.setOnFocusChangeListener((v, focused) -> {
+            if (!focused) QwbzrqgramConfig.setAdminToken(adminToken.getText().toString());
+        });
+
+        TextView adminNote = new TextView(context);
+        adminNote.setText("Токен хранится только в данных этого приложения. Не передавай его другим людям.");
+        adminNote.setTextSize(13);
+        adminNote.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+        adminNote.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(4), AndroidUtilities.dp(16), AndroidUtilities.dp(8));
+        content.addView(adminNote, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
+
+        fragmentView = content;'''
+if settings_data.count(settings_marker) != 1:
+    raise SystemExit("Could not safely add administrator-token field to settings.")
+settings_path.write_text(settings_data.replace(settings_marker, settings_replacement, 1), encoding="utf-8")
+
+# Expand the commands help page with the administrator-only verification commands.
+commands_path = root / "TMessagesProj/src/main/java/org/telegram/ui/QwbzrqgramCommandsActivity.java"
+commands_data = commands_path.read_text(encoding="utf-8")
+help_marker = '''        addCommand(context, items, ".stop",
+                "Останавливает текущую последовательность отправки сообщений.");'''
+help_replacement = '''        addCommand(context, items, ".stop",
+                "Останавливает текущую последовательность отправки сообщений.");
+        addCommand(context, items, ".verify [Telegram ID]",
+                "Выдать галочку пользователю. Только из «Избранного» и при наличии администраторского токена.");
+        addCommand(context, items, ".unverify [Telegram ID]",
+                "Снять галочку с пользователя. Только из «Избранного» и при наличии администраторского токена.");'''
+if commands_data.count(help_marker) != 1:
+    raise SystemExit("Could not safely update commands help.")
+commands_path.write_text(commands_data.replace(help_marker, help_replacement, 1), encoding="utf-8")
+
+
 print(f"Prepared QWBZRQGRAM release signing and branding (version {version_name}, code {version_code}).")
