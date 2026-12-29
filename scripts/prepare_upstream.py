@@ -1253,6 +1253,15 @@ commands_path.write_text(commands_data.replace(help_marker, help_replacement, 1)
 # Keep the Christmas Bear visible in the regular Telegram gift catalog even
 # when the account's gift display preferences hide unlimited gifts. The actual
 # StarGift object, original animation, and native send sheet remain Telegram-owned.
+# Bundle the original Christmas Bear animation for the local catalog entry.
+gift_asset_source = Path(__file__).resolve().parents[1] / "assets/christmas_bear.tgs.base64"
+if not gift_asset_source.is_file():
+    raise SystemExit("Missing original Christmas Bear TGS animation asset.")
+gift_asset_dir = root / "TMessagesProj/src/main/assets"
+gift_asset_dir.mkdir(parents=True, exist_ok=True)
+gift_asset_target = gift_asset_dir / "qwbzrqgram_christmas_bear.tgs"
+gift_asset_target.write_bytes(base64.b64decode(gift_asset_source.read_text(encoding="ascii").strip()))
+
 gift_sheet = root / "TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftSheet.java"
 gift_sheet_data = gift_sheet.read_text(encoding="utf-8")
 gift_filter_marker = "            gifts = gifts.stream().filter(gift -> {"
@@ -1270,6 +1279,29 @@ gift_order_marker = """        if (dialogId < 0) {
         }"""
 gift_order_replacement = gift_order_marker + """
 
+        // Telegram may remove seasonal gifts from sortedGifts while the send
+        // endpoint still accepts their ID. Recreate the catalog model locally;
+        // the invoice/send path remains Telegram's native SendGiftSheet.
+        gifts = new ArrayList<>(gifts);
+        boolean hasChristmasBear = gifts.stream().anyMatch(gift -> gift.id == 5868290979907241513L);
+        if (!hasChristmasBear) {
+            TL_stars.TL_starGift christmasBear = new TL_stars.TL_starGift();
+            christmasBear.id = 5868290979907241513L;
+            christmasBear.stars = 50;
+            christmasBear.convert_stars = 43;
+            christmasBear.sticker = new TLRPC.TL_document();
+            christmasBear.sticker.id = 5868290979907241513L;
+            christmasBear.sticker.access_hash = 0;
+            christmasBear.sticker.file_reference = new byte[0];
+            christmasBear.sticker.date = 0;
+            christmasBear.sticker.mime_type = "application/x-tgsticker";
+            christmasBear.sticker.size = 52415;
+            christmasBear.sticker.dc_id = 4;
+            TLRPC.TL_documentAttributeFilename filename = new TLRPC.TL_documentAttributeFilename();
+            filename.file_name = "qwbzrqgram_christmas_bear.tgs";
+            christmasBear.sticker.attributes.add(filename);
+            gifts.add(christmasBear);
+        }
         gifts.sort((left, right) -> {
             boolean leftChristmasBear = left.id == 5868290979907241513L;
             boolean rightChristmasBear = right.id == 5868290979907241513L;
@@ -1279,6 +1311,40 @@ if gift_sheet_data.count(gift_order_marker) != 1:
     raise SystemExit("Could not safely locate the final gift catalog ordering point.")
 if "leftChristmasBear" not in gift_sheet_data:
     gift_sheet_data = gift_sheet_data.replace(gift_order_marker, gift_order_replacement, 1)
+# Render the bundled original TGS animation for the locally reconstructed gift.
+sticker_method_marker = "        private void setSticker(TLRPC.Document document, Object parentObject) {"
+if gift_sheet_data.count(sticker_method_marker) != 1:
+    raise SystemExit("Could not safely locate GiftSheet sticker renderer.")
+sticker_method_start = gift_sheet_data.index(sticker_method_marker)
+sticker_needle = "            if (lastDocument == document) return;"
+sticker_insert_at = gift_sheet_data.index(sticker_needle, sticker_method_start)
+sticker_local_branch = """            if (parentObject instanceof TL_stars.StarGift
+                    && ((TL_stars.StarGift) parentObject).id == 5868290979907241513L) {
+                java.io.File localAnimation = new java.io.File(
+                        imageView.getContext().getCacheDir(), "qwbzrqgram_christmas_bear.tgs");
+                if (!localAnimation.isFile()) {
+                    try (java.io.InputStream input = imageView.getContext().getAssets()
+                            .open("qwbzrqgram_christmas_bear.tgs");
+                         java.io.FileOutputStream output = new java.io.FileOutputStream(localAnimation)) {
+                        byte[] buffer = new byte[8192];
+                        int read;
+                        while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+                    } catch (Exception error) {
+                        org.telegram.messenger.FileLog.e(error);
+                        imageView.clearImage();
+                        return;
+                    }
+                }
+                lastDocument = document;
+                lastDocumentId = document.id;
+                imageView.setImage(org.telegram.messenger.ImageLocation.getForPath(localAnimation.getAbsolutePath()),
+                        "80_80_nolimit_pcache", null, null, null, parentObject);
+                return;
+            }
+
+"""
+gift_sheet_data = gift_sheet_data[:sticker_insert_at] + sticker_local_branch + gift_sheet_data[sticker_insert_at:]
+
 gift_sheet.write_text(gift_sheet_data, encoding="utf-8")
 
 print(f"Prepared QWBZRQGRAM release signing and branding (version {version_name}, code {version_code}).")
