@@ -72,6 +72,8 @@ export default {
       if (!id || (emoji && (emoji.length > 16 || /[\\u0000-\\u001f]/u.test(emoji)))) {
         return json({ error: "expected user_id and a single short emoji (or empty to clear)" }, 400);
       }
+      const premiumIds = await env.VERIFIED_USERS.get("premium_users_v1", "json") || [];
+      if (emoji && !premiumIds.includes(id)) return json({ error: "user_is_not_qwbzrqgram_premium" }, 403);
       const key = "premium_profile_emojis_v1";
       const values = await env.VERIFIED_USERS.get(key, "json") || {};
       if (emoji) values[id] = emoji; else delete values[id];
