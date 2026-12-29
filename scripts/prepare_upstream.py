@@ -1261,6 +1261,23 @@ gift_filter_replacement = """            gifts = gifts.stream().filter(gift -> {
 if gift_sheet_data.count(gift_filter_marker) != 1:
     raise SystemExit("Could not safely locate Telegram gift catalog filtering.")
 if "5868290979907241513L" not in gift_sheet_data:
-    gift_sheet.write_text(gift_sheet_data.replace(gift_filter_marker, gift_filter_replacement, 1), encoding="utf-8")
+    gift_sheet_data = gift_sheet_data.replace(gift_filter_marker, gift_filter_replacement, 1)
+
+# Put the real Telegram gift object at the very beginning of the normal catalog.
+# This preserves its server-provided document, animation, price and send flow.
+gift_order_marker = """        if (dialogId < 0):
+            gifts = gifts.stream().filter(gift -> !gift.auction).collect(Collectors.toCollection(ArrayList::new));"""
+gift_order_replacement = gift_order_marker + """
+
+        gifts.sort((left, right) -> {
+            boolean leftChristmasBear = left.id == 5868290979907241513L;
+            boolean rightChristmasBear = right.id == 5868290979907241513L;
+            return Boolean.compare(rightChristmasBear, leftChristmasBear);
+        });"""
+if gift_sheet_data.count(gift_order_marker) != 1:
+    raise SystemExit("Could not safely locate the final gift catalog ordering point.")
+if "leftChristmasBear" not in gift_sheet_data:
+    gift_sheet_data = gift_sheet_data.replace(gift_order_marker, gift_order_replacement, 1)
+gift_sheet.write_text(gift_sheet_data, encoding="utf-8")
 
 print(f"Prepared QWBZRQGRAM release signing and branding (version {version_name}, code {version_code}).")
