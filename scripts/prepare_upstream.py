@@ -893,17 +893,17 @@ public final class QwbzrqgramVerification {
         return result;
     }
 
-    /** Telegram-style blue circular verification badge with a white checkmark. */
+    /** Telegram-style scalloped blue verification seal with a compact white check. */
     private static final class VerificationBadgeSpan extends ReplacementSpan {
-        private final Paint circlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sealPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint checkPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         VerificationBadgeSpan() {
-            circlePaint.setColor(Color.rgb(51, 144, 236));
-            circlePaint.setStyle(Paint.Style.FILL);
+            sealPaint.setColor(Color.rgb(51, 144, 236));
+            sealPaint.setStyle(Paint.Style.FILL);
             checkPaint.setColor(Color.WHITE);
             checkPaint.setStyle(Paint.Style.STROKE);
-            checkPaint.setStrokeWidth(AndroidUtilities.dp(1.7f));
+            checkPaint.setStrokeWidth(AndroidUtilities.dp(1.45f));
             checkPaint.setStrokeCap(Paint.Cap.ROUND);
             checkPaint.setStrokeJoin(Paint.Join.ROUND);
         }
@@ -917,15 +917,24 @@ public final class QwbzrqgramVerification {
         @Override
         public void draw(Canvas canvas, CharSequence text, int start, int end,
                          float x, int top, int y, int bottom, Paint paint) {
-            float radius = AndroidUtilities.dp(6);
             float cx = x + AndroidUtilities.dp(7);
             float cy = (top + bottom) / 2f;
-            canvas.drawCircle(cx, cy, radius, circlePaint);
+            Path seal = new Path();
+            for (int i = 0; i < 24; i++) {
+                double angle = -Math.PI / 2.0 + i * Math.PI / 12.0;
+                float radius = AndroidUtilities.dp(i % 2 == 0 ? 6.4f : 5.65f);
+                float px = cx + (float) Math.cos(angle) * radius;
+                float py = cy + (float) Math.sin(angle) * radius;
+                if (i == 0) seal.moveTo(px, py);
+                else seal.lineTo(px, py);
+            }
+            seal.close();
+            canvas.drawPath(seal, sealPaint);
 
             Path check = new Path();
-            check.moveTo(cx - AndroidUtilities.dp(3.0f), cy);
-            check.lineTo(cx - AndroidUtilities.dp(0.8f), cy + AndroidUtilities.dp(2.2f));
-            check.lineTo(cx + AndroidUtilities.dp(3.4f), cy - AndroidUtilities.dp(2.5f));
+            check.moveTo(cx - AndroidUtilities.dp(2.65f), cy + AndroidUtilities.dp(0.05f));
+            check.lineTo(cx - AndroidUtilities.dp(0.75f), cy + AndroidUtilities.dp(1.85f));
+            check.lineTo(cx + AndroidUtilities.dp(2.75f), cy - AndroidUtilities.dp(2.0f));
             canvas.drawPath(check, checkPaint);
         }
     }
