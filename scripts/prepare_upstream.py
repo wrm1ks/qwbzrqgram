@@ -1026,10 +1026,13 @@ public final class QwbzrqgramVerificationAdmin {
                 byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
                 try (OutputStream out = connection.getOutputStream()) { out.write(bytes); }
                 int status = connection.getResponseCode();
+                int savedLength = token.length();
+                int trimmedLength = token.trim().length();
                 result = status >= 200 && status < 300
                         ? (verified ? "Галочка выдана" : "Галочка снята")
-                        : status == 401 ? "Cloudflare отклонил ADMIN_TOKEN"
-                        : "Ошибка сервера: HTTP " + status;
+                        : status == 401 ? "HTTP 401: токен отклонён. Отправлено символов: "
+                                + savedLength + ", после trim: " + trimmedLength
+                        : "Ошибка сервера: HTTP " + status + ". Длина токена: " + savedLength;
             } catch (Exception e) {
                 result = "Не удалось связаться с сервером";
             } finally {
@@ -1092,15 +1095,25 @@ if "QwbzrqgramConfig.adminToken()" not in settings_data:
         adminToken.setSingleLine(true);
         adminToken.setText(QwbzrqgramConfig.adminToken());
         adminToken.setHint("ADMIN_TOKEN Cloudflare");
-        adminToken.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        adminToken.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
         adminToken.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
         adminToken.setHintTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
         adminToken.setPadding(AndroidUtilities.dp(16), 0, AndroidUtilities.dp(16), 0);
         content.addView(adminToken, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 52));
+
+        TextView adminTokenDiagnostics = new TextView(context);
+        adminTokenDiagnostics.setText("Диагностика: сохранено " + QwbzrqgramConfig.adminToken().length() + " символов");
+        adminTokenDiagnostics.setTextSize(13);
+        adminTokenDiagnostics.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+        adminTokenDiagnostics.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(4), AndroidUtilities.dp(16), AndroidUtilities.dp(8));
+        content.addView(adminTokenDiagnostics, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
         adminToken.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
                 QwbzrqgramConfig.setAdminToken(s.toString());
+                adminTokenDiagnostics.setText("Диагностика: введено " + s.length()
+                        + ", сохранено " + QwbzrqgramConfig.adminToken().length() + " символов");
             }
             @Override public void afterTextChanged(android.text.Editable e) {}
         });
