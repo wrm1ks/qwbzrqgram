@@ -1066,12 +1066,16 @@ data = data.replace(text_detail_marker, "            } else if (position == phon
 bind_marker = "                    if (position == infoSectionRow) {"
 if data.count(bind_marker) != 1:
     raise SystemExit("Could not locate ProfileActivity shadow-text binding.")
-data = data.replace(bind_marker, """                    if (position == qwbzrqgramTelegramIdRow) {
-                        detailCell.setTextAndValue(String.valueOf(userId), "Telegram ID", false);
-                    } else if (position == qwbzrqgramVerificationInfoRow) {
+data = data.replace(bind_marker, """                    if (position == qwbzrqgramVerificationInfoRow) {
                         cell.setText(org.telegram.messenger.QwbzrqgramVerification.profileNotice());
                         cell.setFixedSize(0);
                     } else if (position == infoSectionRow) {""", 1)
+detail_bind_marker = "                    } else if (position == phoneRow) {"
+if data.count(detail_bind_marker) != 1:
+    raise SystemExit("Could not locate ProfileActivity phone detail binding.")
+data = data.replace(detail_bind_marker, """                    } else if (position == qwbzrqgramTelegramIdRow) {
+                        detailCell.setTextAndValue(String.valueOf(userId), "Telegram ID", false);
+                    } else if (position == phoneRow) {""", 1)
 profile.write_text(data, encoding="utf-8")
 
 dialog = root / "TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java"
