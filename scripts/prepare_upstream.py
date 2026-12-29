@@ -316,7 +316,7 @@ import org.telegram.tgnet.TLRPC;
 /** Bounded, private-dialog-only local automations. */
 public final class QwbzrqgramAutomation {
     private static final Handler handler = new Handler(Looper.getMainLooper());
-    private static final Map<Integer, Runnable> activeSpams = new HashMap<>();
+    private static final Map<Integer, SpamRun> activeSpams = new HashMap<>();
     private static final Map<Long, Integer> lastAutoReply = new HashMap<>();
 
     private QwbzrqgramAutomation() {}
@@ -325,8 +325,8 @@ public final class QwbzrqgramAutomation {
         if (raw == null || !DialogObject.isUserDialog(dialogId)) return false;
         String text = raw.toString().trim();
         if (text.equalsIgnoreCase(".stop")) {
-            Runnable old = activeSpams.remove(account);
-            if (old != null) handler.removeCallbacks(old);
+            SpamRun old = activeSpams.remove(account);
+            if (old != null) old.cancel();
             return true;
         }
         if (!text.startsWith(".spam ")) return false;
@@ -354,24 +354,72 @@ public final class QwbzrqgramAutomation {
     }
 
     private static void startSpam(int account, long dialogId, String message, int count) {
-        Runnable old = activeSpams.remove(account);
-        if (old != null) handler.removeCallbacks(old);
-        final int total = count;
-        final int[] sent = {0};
-        Runnable[] task = new Runnable[1];
-        task[0] = () -> {
-            if (sent[0] >= total || activeSpams.get(account) != task[0]) {
-                activeSpams.remove(account);
+        SpamRun old = activeSpams.remove(account);
+        if (old != null) old.cancel();
+        SpamRun run = new SpamRun(account, dialogId, message, count);
+        activeSpams.put(account, run);
+        run.sendNext();
+    }
+
+    /** Sends one message at a time, waiting for server confirmation before queuing the next. */
+    private static final class SpamRun implements NotificationCenter.NotificationCenterDelegate {
+        private final int account;
+        private final long dialogId;
+        private final String message;
+        private final int total;
+        private int sent;
+        private boolean waiting;
+        private boolean cancelled;
+        private final Runnable next = this::sendNext;
+
+        SpamRun(int account, long dialogId, String message, int total) {
+            this.account = account;
+            this.dialogId = dialogId;
+            this.message = message;
+            this.total = total;
+        }
+
+        void sendNext() {
+            if (cancelled || activeSpams.get(account) != this || waiting) return;
+            if (sent >= total) {
+                finish();
                 return;
             }
+            waiting = true;
+            NotificationCenter.getInstance(account).addObserver(this, NotificationCenter.messageReceivedByServer);
             SendMessagesHelper.getInstance(account).sendMessage(
                     SendMessagesHelper.SendMessageParams.of(message, dialogId));
-            sent[0]++;
-            if (sent[0] >= total) activeSpams.remove(account);
-            else handler.postDelayed(task[0], 300L);
-        };
-        activeSpams.put(account, task[0]);
-        handler.post(task[0]);
+        }
+
+        @Override
+        public void didReceivedNotification(int id, int eventAccount, Object... args) {
+            if (cancelled || !waiting || id != NotificationCenter.messageReceivedByServer
+                    || args == null || args.length < 4) return;
+            if (!(args[3] instanceof Long) || ((Long) args[3]) != dialogId) return;
+            if (!(args[2] instanceof TLRPC.Message)) return;
+            TLRPC.Message sentMessage = (TLRPC.Message) args[2];
+            if (sentMessage.message == null || !message.equals(sentMessage.message.trim())) return;
+
+            waiting = false;
+            NotificationCenter.getInstance(account).removeObserver(this, NotificationCenter.messageReceivedByServer);
+            sent++;
+            if (sent >= total) finish();
+            else handler.postDelayed(next, 300L);
+        }
+
+        void cancel() {
+            cancelled = true;
+            handler.removeCallbacks(next);
+            if (waiting) {
+                NotificationCenter.getInstance(account).removeObserver(this, NotificationCenter.messageReceivedByServer);
+                waiting = false;
+            }
+        }
+
+        private void finish() {
+            cancel();
+            if (activeSpams.get(account) == this) activeSpams.remove(account);
+        }
     }
 
     private static final class PendingCommand implements NotificationCenter.NotificationCenterDelegate {
@@ -416,7 +464,13 @@ public final class QwbzrqgramAutomation {
                 || !DialogObject.isUserDialog(message.getDialogId())
                 || !QwbzrqgramConfig.autoReplyEnabled()) return;
         TLRPC.User self = UserConfig.getInstance(account).getCurrentUser();
-        if (self == null || !(self.status instanceof TLRPC.TL_userStatusOffline)) return;
+        if (self == null || self.status == null) return;
+        TLRPC.UserStatus status = self.status;
+        boolean offline = status instanceof TLRPC.TL_userStatusOffline
+                || status instanceof TLRPC.TL_userStatusRecently
+                || status instanceof TLRPC.TL_userStatusLastWeek
+                || status instanceof TLRPC.TL_userStatusLastMonth;
+        if (!offline) return;
         long dialogId = message.getDialogId();
         int id = message.getId();
         synchronized (lastAutoReply) {
