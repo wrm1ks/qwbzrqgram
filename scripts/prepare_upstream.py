@@ -1026,7 +1026,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class QwbzrqgramPremium {
-    private static final String ENDPOINT = "https://qwbzrqgram.s6229378.workers.dev/v1/premium";
+    private static final String ENDPOINT = "https://qwbzrqgram-premium-api.s6229378.workers.dev/v1/premium";
     private static final Set<Long> MEMBERS = Collections.synchronizedSet(new HashSet<>());
     private static final java.util.concurrent.ConcurrentHashMap<Long, String> PROFILE_EMOJIS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
@@ -1329,7 +1329,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 public final class QwbzrqgramPremiumAdmin {
-    private static final String ENDPOINT = "https://qwbzrqgram.s6229378.workers.dev/v1/admin/premium";
+    private static final String ENDPOINT = "https://qwbzrqgram-premium-api.s6229378.workers.dev/v1/admin/premium";
     private QwbzrqgramPremiumAdmin() {}
 
     public static void execute(String userId, boolean enabled) {
@@ -1390,7 +1390,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 public final class QwbzrqgramPremiumEmojiAdmin {
-    private static final String ENDPOINT = "https://qwbzrqgram.s6229378.workers.dev/v1/admin/premium/emoji";
+    private static final String ENDPOINT = "https://qwbzrqgram-premium-api.s6229378.workers.dev/v1/admin/premium/emoji";
     private QwbzrqgramPremiumEmojiAdmin() {}
     public static void execute(String userId, String emoji) {
         final String token = QwbzrqgramConfig.adminToken();
