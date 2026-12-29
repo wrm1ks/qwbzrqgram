@@ -582,7 +582,7 @@ if remote_permission not in manifest_data:
     if manifest_data.count(fg_permission) != 1:
         raise SystemExit("Could not safely add remote-messaging foreground-service permission.")
     manifest_data = manifest_data.replace(fg_permission, fg_permission + "\n" + remote_permission, 1)
-service_decl = '<service android:name="org.telegram.messenger.NotificationsService" android:exported="false" android:foregroundServiceType="remoteMessaging" />'
+service_decl = '<service android:name="org.telegram.messenger.NotificationsService" android:foregroundServiceType="remoteMessaging" />'
 if 'android:name="org.telegram.messenger.NotificationsService"' not in manifest_data:
     close_app = "</application>"
     if manifest_data.count(close_app) != 1:
