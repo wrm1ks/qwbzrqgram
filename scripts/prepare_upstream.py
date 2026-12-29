@@ -962,20 +962,13 @@ dialog.write_text(data, encoding="utf-8")
 # QWBZRQGRAM administrator verification commands.
 # The bearer token is entered by the owner in app settings; it is never bundled
 # into the APK or source. Only Saved Messages can invoke these commands.
-config_marker = '''    public static void setHideChannelAds(boolean enabled) {
-        MessagesController.getGlobalMainSettings()
-                .edit()
-                .putBoolean(KEY_HIDE_CHANNEL_ADS, enabled)
-                .apply();
-    }
-}'''
-config_replacement = '''    public static void setHideChannelAds(boolean enabled) {
-        MessagesController.getGlobalMainSettings()
-                .edit()
-                .putBoolean(KEY_HIDE_CHANNEL_ADS, enabled)
-                .apply();
-    }
-
+config_path = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramConfig.java"
+config_data = config_path.read_text(encoding="utf-8")
+if "KEY_ADMIN_TOKEN" not in config_data:
+    class_end = config_data.rfind("\\n}")
+    if class_end < 0:
+        raise SystemExit("Could not safely locate QWBZRQGRAM config class closing brace.")
+    admin_preferences = """
     private static final String KEY_ADMIN_TOKEN = "qwbzrqgram_admin_token";
 
     public static String adminToken() {
@@ -986,12 +979,11 @@ config_replacement = '''    public static void setHideChannelAds(boolean enabled
         MessagesController.getGlobalMainSettings().edit()
                 .putString(KEY_ADMIN_TOKEN, token == null ? "" : token.trim()).apply();
     }
-}'''
-config_path = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramConfig.java"
-config_data = config_path.read_text(encoding="utf-8")
-if config_data.count(config_marker) != 1:
-    raise SystemExit("Could not safely add administrator-token preference.")
-config_path.write_text(config_data.replace(config_marker, config_replacement, 1), encoding="utf-8")
+"""
+    config_data = config_data[:class_end] + admin_preferences + config_data[class_end:]
+    config_path.write_text(config_data, encoding="utf-8")
+elif "public static String adminToken()" not in config_data or "public static void setAdminToken(" not in config_data:
+    raise SystemExit("QWBZRQGRAM administrator-token preference is incomplete.")
 
 admin_java = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramVerificationAdmin.java"
 admin_java.write_text("""package org.telegram.messenger;
@@ -1085,18 +1077,16 @@ chat_path.write_text(chat_data.replace(chat_marker, chat_replacement, 1), encodi
 
 settings_path = root / "TMessagesProj/src/main/java/org/telegram/ui/QwbzrqgramSettingsActivity.java"
 settings_data = settings_path.read_text(encoding="utf-8")
-settings_marker = '''        content.addView(hideChannelAds, LayoutHelper.createFrame(
-                LayoutHelper.MATCH_PARENT, 50, Gravity.TOP
-        ));
-
-        fragmentView = content;'''
-settings_replacement = '''        content.addView(hideChannelAds, LayoutHelper.createFrame(
-                LayoutHelper.MATCH_PARENT, 50, Gravity.TOP
-        ));
-
+settings_path = root / "TMessagesProj/src/main/java/org/telegram/ui/QwbzrqgramSettingsActivity.java"
+settings_data = settings_path.read_text(encoding="utf-8")
+if "QwbzrqgramConfig.adminToken()" not in settings_data:
+    settings_marker = "        fragmentView = content;"
+    if settings_data.count(settings_marker) != 1:
+        raise SystemExit("Could not safely locate QWBZRQGRAM settings page end.")
+    admin_settings = """
         HeaderCell adminHeader = new HeaderCell(context);
         adminHeader.setText("Администрирование верификации");
-        content.addView(adminHeader, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 40, Gravity.TOP));
+        content.addView(adminHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40));
 
         EditText adminToken = new EditText(context);
         adminToken.setSingleLine(true);
@@ -1106,22 +1096,26 @@ settings_replacement = '''        content.addView(hideChannelAds, LayoutHelper.c
         adminToken.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
         adminToken.setHintTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
         adminToken.setPadding(AndroidUtilities.dp(16), 0, AndroidUtilities.dp(16), 0);
-        content.addView(adminToken, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 52, Gravity.TOP));
-        adminToken.setOnFocusChangeListener((v, focused) -> {
-            if (!focused) QwbzrqgramConfig.setAdminToken(adminToken.getText().toString());
+        content.addView(adminToken, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 52));
+        adminToken.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                QwbzrqgramConfig.setAdminToken(s.toString());
+            }
+            @Override public void afterTextChanged(android.text.Editable e) {}
         });
 
         TextView adminNote = new TextView(context);
-        adminNote.setText("Токен хранится только в данных этого приложения. Не передавай его другим людям.");
+        adminNote.setText("Токен хранится в данных приложения. Не передавай его другим людям.");
         adminNote.setTextSize(13);
         adminNote.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
         adminNote.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(4), AndroidUtilities.dp(16), AndroidUtilities.dp(8));
-        content.addView(adminNote, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
-
-        fragmentView = content;'''
-if settings_data.count(settings_marker) != 1:
-    raise SystemExit("Could not safely add administrator-token field to settings.")
-settings_path.write_text(settings_data.replace(settings_marker, settings_replacement, 1), encoding="utf-8")
+        content.addView(adminNote, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+"""
+    settings_data = settings_data.replace(settings_marker, admin_settings + settings_marker, 1)
+    settings_path.write_text(settings_data, encoding="utf-8")
+elif "setAdminToken" not in settings_data:
+    raise SystemExit("Administrator-token settings field is incomplete.")
 
 # Expand the commands help page with the administrator-only verification commands.
 commands_path = root / "TMessagesProj/src/main/java/org/telegram/ui/QwbzrqgramCommandsActivity.java"
