@@ -838,4 +838,123 @@ data = data.replace('android:icon="@mipmap/ic_launcher_sa"', 'android:icon="@dra
 data = data.replace('android:roundIcon="@mipmap/ic_launcher_sa"', 'android:roundIcon="@drawable/qwbzrqgram_launcher"')
 manifest.write_text(data, encoding="utf-8")
 
+
+
+# QWBZRQGRAM shared verification badges. The badge tint is derived from the
+# active Telegram theme at render time, so it follows theme changes automatically.
+verification_java = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramVerification.java"
+verification_java.write_text("""package org.telegram.messenger;
+
+import android.graphics.Color;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.os.SystemClock;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class QwbzrqgramVerification {
+    private static final String ENDPOINT = "https://qwbzrqgram.s6229378.workers.dev/v1/verified";
+    private static final Set<Long> VERIFIED = Collections.synchronizedSet(new HashSet<>());
+    private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
+    private static volatile long lastRefresh;
+    private static volatile boolean loaded;
+    private static volatile boolean requestRunning;
+
+    private QwbzrqgramVerification() {}
+
+    public static boolean isVerified(long userId) {
+        refreshIfNeeded();
+        return VERIFIED.contains(userId);
+    }
+
+    public static CharSequence decorate(long userId, CharSequence name, int themeColor) {
+        if (name == null || !isVerified(userId)) return name;
+        SpannableStringBuilder result = new SpannableStringBuilder(name);
+        result.append("  ✓");
+        result.setSpan(new ForegroundColorSpan(themeColor), name.length(), result.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return result;
+    }
+
+    public static void refreshIfNeeded() {
+        long now = SystemClock.elapsedRealtime();
+        if (requestRunning || (loaded && now - lastRefresh < 60_000L)) return;
+        synchronized (QwbzrqgramVerification.class) {
+            if (requestRunning || (loaded && now - lastRefresh < 60_000L)) return;
+            requestRunning = true;
+        }
+        EXECUTOR.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(ENDPOINT).openConnection();
+                connection.setRequestMethod("GET");
+                connection.setConnectTimeout(7000);
+                connection.setReadTimeout(7000);
+                connection.setUseCaches(false);
+                try (InputStream input = connection.getInputStream();
+                     BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
+                    StringBuilder body = new StringBuilder();
+                    String line;
+                    while ((line = reader.readLine()) != null) body.append(line);
+                    JSONArray ids = new JSONObject(body.toString()).optJSONArray("ids");
+                    Set<Long> fresh = new HashSet<>();
+                    if (ids != null) {
+                        for (int i = 0; i < ids.length(); i++) {
+                            try { fresh.add(Long.parseLong(ids.getString(i))); }
+                            catch (Exception ignored) {}
+                        }
+                    }
+                    synchronized (VERIFIED) {
+                        VERIFIED.clear();
+                        VERIFIED.addAll(fresh);
+                    }
+                    loaded = true;
+                    lastRefresh = SystemClock.elapsedRealtime();
+                }
+            } catch (Exception ignored) {
+                lastRefresh = SystemClock.elapsedRealtime();
+            } finally {
+                if (connection != null) connection.disconnect();
+                requestRunning = false;
+            }
+        });
+    }
+}
+""", encoding="utf-8")
+
+profile = root / "TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java"
+data = profile.read_text(encoding="utf-8")
+profile_needle = "                nameTextView.setText(newString);"
+if data.count(profile_needle) != 1:
+    raise SystemExit("Could not safely locate profile name assignment for verification badge.")
+data = data.replace(profile_needle, """                nameTextView.setText(org.telegram.messenger.QwbzrqgramVerification.decorate(
+                        userId, newString, Theme.getColor(Theme.key_profile_title)));""", 1)
+profile.write_text(data, encoding="utf-8")
+
+dialog = root / "TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java"
+data = dialog.read_text(encoding="utf-8")
+dialog_needle = "            nameStringFinal = Emoji.replaceEmoji(nameStringFinal, Theme.dialogs_namePaint[paintIndex].getFontMetricsInt(), false);"
+if data.count(dialog_needle) != 1:
+    raise SystemExit("Could not safely locate dialog name rendering for verification badge.")
+data = data.replace(dialog_needle, dialog_needle + """
+            if (currentDialogId > 0) {
+                nameStringFinal = org.telegram.messenger.QwbzrqgramVerification.decorate(
+                        currentDialogId, nameStringFinal,
+                        Theme.getColor(Theme.key_chats_name, resourcesProvider));
+            }""", 1)
+dialog.write_text(data, encoding="utf-8")
+
+
 print(f"Prepared QWBZRQGRAM release signing and branding (version {version_name}, code {version_code}).")
