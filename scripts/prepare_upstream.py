@@ -1117,6 +1117,23 @@ public final class QwbzrqgramPremium {
 }
 """, encoding="utf-8")
 
+# Route the current account's native Premium feature checks through the independent QWBZRQGRAM entitlement.
+# This unlocks client-side Premium UI and local features for QWBZRQGRAM members without changing
+# Telegram's server-side account state or pretending that Telegram has granted a subscription.
+user_config = root / "TMessagesProj/src/main/java/org/telegram/messenger/UserConfig.java"
+data = user_config.read_text(encoding="utf-8")
+premium_check = """        return user.premium;
+    }
+
+    public Long getEmojiStatus()"""
+if data.count(premium_check) != 1:
+    raise SystemExit("Could not safely locate UserConfig.isPremium() for QWBZRQGRAM entitlement.")
+data = data.replace(premium_check, """        return user.premium || QwbzrqgramPremium.isPremium(user.id);
+    }
+
+    public Long getEmojiStatus()""", 1)
+user_config.write_text(data, encoding="utf-8")
+
 # Add a native verification notice row to the lower information section of verified profiles.
 data = profile.read_text(encoding="utf-8")
 recycle_marker = "                    TextDetailCell detailCell = (TextDetailCell) holder.itemView;"
