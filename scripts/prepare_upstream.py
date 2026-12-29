@@ -1265,8 +1265,9 @@ if "5868290979907241513L" not in gift_sheet_data:
 
 # Put the real Telegram gift object at the very beginning of the normal catalog.
 # This preserves its server-provided document, animation, price and send flow.
-gift_order_marker = """        if (dialogId < 0):
-            gifts = gifts.stream().filter(gift -> !gift.auction).collect(Collectors.toCollection(ArrayList::new));"""
+gift_order_marker = """        if (dialogId < 0) {
+            gifts = gifts.stream().filter(gift -> !gift.auction).collect(Collectors.toCollection(ArrayList::new));
+        }"""
 gift_order_replacement = gift_order_marker + """
 
         gifts.sort((left, right) -> {
