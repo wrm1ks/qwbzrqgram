@@ -659,8 +659,6 @@ public class QwbzrqgramCommandsActivity extends BaseFragment {
                 "Отправляет указанное сообщение несколько раз в текущий личный чат или в «Избранное». Максимум — 20 отправок, интервал — 300 мс. Саму команду клиент не отправляет в чат.");
         addCommand(context, items, ".stop",
                 "Останавливает текущую последовательность отправки сообщений.");
-        addCommand(context, items, ".premium [ID]",
-
         scroll.setFillViewport(true);
         scroll.addView(items);
         scroll.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
@@ -1254,7 +1252,7 @@ chat_marker = '''                boolean isQwbzrqgramCommand = qwbzrqgramCommand
 chat_replacement = '''                boolean isQwbzrqgramCommand = qwbzrqgramCommand.equalsIgnoreCase(".stop")
                         || qwbzrqgramCommand.startsWith(".spam ")
                         || qwbzrqgramCommand.startsWith(".verify ")
-                        || qwbzrqgramCommand.startsWith(".unverify ");
+                        || qwbzrqgramCommand.startsWith(".unverify ")
                         || qwbzrqgramCommand.startsWith(".premium ")
                         || qwbzrqgramCommand.startsWith(".unpremium ");'''
 if chat_data.count(chat_marker) != 1:
