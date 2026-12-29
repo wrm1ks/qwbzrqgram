@@ -212,8 +212,9 @@ chat_activity.write_text(data, encoding="utf-8")
 
 # Persist the default-on channel-ad preference in Telegram's global app settings.
 config_file = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramConfig.java"
-if config_file.exists():
-    raise SystemExit("QWBZRQGRAM config class already exists; refusing to overwrite it.")
+# This is a project-owned class. Recreate it deterministically before applying
+# the additional settings below; the upstream checkout may already contain a
+# generated copy from a previous preparation step.
 config_file.write_text("""package org.telegram.messenger;
 
 /** Local preferences for the QWBZRQGRAM client. */
