@@ -33,6 +33,20 @@ export default {
       });
     }
 
+    if (request.method === "GET" && url.pathname === "/v1/diagnostics") {
+      let kvAvailable = false;
+      try {
+        await env.VERIFIED_USERS.get(KEY);
+        kvAvailable = true;
+      } catch {}
+      const token = String(env.ADMIN_TOKEN || "").trim();
+      return json({
+        admin_token_visible: token.length > 0,
+        admin_token_length: token.length,
+        kv_available: kvAvailable
+      });
+    }
+
     if (request.method === "GET" && url.pathname === "/v1/verified") {
       const ids = await env.VERIFIED_USERS.get(KEY, "json") || [];
       return json({ ids, updated_at: new Date().toISOString() });
