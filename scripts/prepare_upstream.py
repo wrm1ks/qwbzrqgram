@@ -659,6 +659,10 @@ public class QwbzrqgramCommandsActivity extends BaseFragment {
                 "Отправляет указанное сообщение несколько раз в текущий личный чат или в «Избранное». Максимум — 20 отправок, интервал — 300 мс. Саму команду клиент не отправляет в чат.");
         addCommand(context, items, ".stop",
                 "Останавливает текущую последовательность отправки сообщений.");
+        addCommand(context, items, ".premium [ID]",
+                "Выдаёт пользователю бессрочный QWBZRQGRAM Premium.");
+        addCommand(context, items, ".unpremium [ID]",
+                "Снимает QWBZRQGRAM Premium с пользователя.");
 
         ScrollView scroll = new ScrollView(context);
         scroll.setFillViewport(true);
@@ -1162,6 +1166,68 @@ public final class QwbzrqgramVerificationAdmin {
 }
 """, encoding="utf-8")
 
+
+premium_java = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramPremiumAdmin.java"
+premium_java.write_text("""package org.telegram.messenger;
+
+import android.widget.Toast;
+import org.json.JSONObject;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
+public final class QwbzrqgramPremiumAdmin {
+    private static final String ENDPOINT = "https://qwbzrqgram.s6229378.workers.dev/v1/admin/premium";
+    private QwbzrqgramPremiumAdmin() {}
+
+    public static void execute(String userId, boolean enabled) {
+        final String token = QwbzrqgramConfig.adminToken();
+        if (token == null || token.trim().isEmpty()) {
+            show("Сначала укажи ADMIN_TOKEN в настройках Qwbzrqgram");
+            return;
+        }
+        if (userId == null || !userId.matches("\\\\d{5,20}")) {
+            show("Неверный Telegram ID");
+            return;
+        }
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            String result;
+            try {
+                connection = (HttpURLConnection) new URL(ENDPOINT).openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(8000);
+                connection.setReadTimeout(8000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                connection.setRequestProperty("Authorization", "Bearer " + token);
+                JSONObject body = new JSONObject();
+                body.put("user_id", userId);
+                body.put("enabled", enabled);
+                byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+                try (OutputStream out = connection.getOutputStream()) { out.write(bytes); }
+                int status = connection.getResponseCode();
+                result = status >= 200 && status < 300
+                        ? (enabled ? "QWBZRQGRAM Premium выдан бессрочно" : "QWBZRQGRAM Premium снят")
+                        : status == 401 ? "Ошибка авторизации администратора (HTTP 401)"
+                        : "Ошибка сервера: HTTP " + status;
+            } catch (Exception e) {
+                result = "Не удалось связаться с сервером Premium";
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+            show(result);
+        }).start();
+    }
+
+    private static void show(String message) {
+        AndroidUtilities.runOnUIThread(() ->
+                Toast.makeText(ApplicationLoader.applicationContext, message, Toast.LENGTH_LONG).show());
+    }
+}
+""", encoding="utf-8")
+
 automation_path = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramAutomation.java"
 automation_data = automation_path.read_text(encoding="utf-8")
 automation_marker = '''        String text = raw.toString().trim();
@@ -1172,6 +1238,12 @@ automation_replacement = '''        String text = raw.toString().trim();
             boolean verified = text.startsWith(".verify ");
             String targetId = text.substring(verified ? 8 : 10).trim();
             QwbzrqgramVerificationAdmin.execute(targetId, verified);
+            return true;
+        }
+        if (dialogId == selfId && (text.startsWith(".premium ") || text.startsWith(".unpremium "))) {
+            boolean enabled = text.startsWith(".premium ");
+            String targetId = text.substring(enabled ? 9 : 11).trim();
+            QwbzrqgramPremiumAdmin.execute(targetId, enabled);
             return true;
         }
         if (text.equalsIgnoreCase(".stop")) {'''
@@ -1186,7 +1258,9 @@ chat_marker = '''                boolean isQwbzrqgramCommand = qwbzrqgramCommand
 chat_replacement = '''                boolean isQwbzrqgramCommand = qwbzrqgramCommand.equalsIgnoreCase(".stop")
                         || qwbzrqgramCommand.startsWith(".spam ")
                         || qwbzrqgramCommand.startsWith(".verify ")
-                        || qwbzrqgramCommand.startsWith(".unverify ");'''
+                        || qwbzrqgramCommand.startsWith(".unverify ");
+                        || qwbzrqgramCommand.startsWith(".premium ")
+                        || qwbzrqgramCommand.startsWith(".unpremium ");'''
 if chat_data.count(chat_marker) != 1:
     raise SystemExit("Could not safely register verification commands in chat composer.")
 chat_path.write_text(chat_data.replace(chat_marker, chat_replacement, 1), encoding="utf-8")
