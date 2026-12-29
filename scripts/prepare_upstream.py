@@ -762,6 +762,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.QwbzrqgramConfig;
+import org.telegram.tgnet.ConnectionsManager;
+import org.telegram.tgnet.tl.TL_stars;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -849,6 +851,40 @@ public class QwbzrqgramSettingsActivity extends BaseFragment {
             hideChannelAds.setChecked(enabled);
         });
         content.addView(hideChannelAds, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 50));
+
+        TextView giftCheck = new TextView(context);
+        giftCheck.setText("Проверить отправку Рождественского мишки");
+        giftCheck.setTextSize(16);
+        giftCheck.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText));
+        giftCheck.setGravity(Gravity.CENTER_VERTICAL);
+        giftCheck.setPadding(AndroidUtilities.dp(16), 0, AndroidUtilities.dp(16), 0);
+        giftCheck.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        giftCheck.setMinHeight(AndroidUtilities.dp(50));
+        giftCheck.setOnClickListener(v -> {
+            giftCheck.setEnabled(false);
+            TL_stars.checkCanSendGift request = new TL_stars.checkCanSendGift();
+            request.gift_id = 5868290979907241513L;
+            ConnectionsManager.getInstance(currentAccount).sendRequest(request, (response, error) ->
+                    AndroidUtilities.runOnUIThread(() -> {
+                        giftCheck.setEnabled(true);
+                        String message;
+                        if (response instanceof TL_stars.checkCanSendGiftResultOk) {
+                            message = "Telegram разрешает отправку этого подарка.";
+                        } else if (response instanceof TL_stars.checkCanSendGiftResultFail) {
+                            message = "Telegram сейчас не разрешает отправку этого подарка.";
+                        } else if (error != null) {
+                            message = "Не удалось проверить подарок: ошибка Telegram.";
+                        } else {
+                            message = "Telegram не вернул понятный результат проверки.";
+                        }
+                        new android.app.AlertDialog.Builder(context)
+                                .setTitle("Рождественский мишка")
+                                .setMessage(message)
+                                .setPositiveButton("ОК", null)
+                                .show();
+                    }));
+        });
+        content.addView(giftCheck, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 50));
         fragmentView = content;
         return fragmentView;
     }
