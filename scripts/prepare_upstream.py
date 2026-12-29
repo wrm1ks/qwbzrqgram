@@ -652,6 +652,7 @@ public class QwbzrqgramCommandsActivity extends BaseFragment {
             }
         });
 
+        ScrollView scroll = new ScrollView(context);
         LinearLayout items = new LinearLayout(context);
         items.setOrientation(LinearLayout.VERTICAL);
         items.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
@@ -1421,6 +1422,11 @@ public final class QwbzrqgramPremiumEmojiAdmin {
             String message = result;
             AndroidUtilities.runOnUIThread(() -> Toast.makeText(ApplicationLoader.applicationContext, message, Toast.LENGTH_LONG).show());
         }).start();
+    }
+
+    private static void show(String message) {
+        AndroidUtilities.runOnUIThread(() -> Toast.makeText(
+                ApplicationLoader.applicationContext, message, Toast.LENGTH_LONG).show());
     }
 }
 """, encoding="utf-8")
