@@ -297,41 +297,6 @@ public class QwbzrqgramSettingsActivity extends BaseFragment {
                 LayoutHelper.MATCH_PARENT, 50, Gravity.TOP
         ));
 
-        android.widget.TextView giftCheck = new android.widget.TextView(context);
-        giftCheck.setText("Проверить отправку Рождественского мишки");
-        giftCheck.setTextSize(15);
-        giftCheck.setGravity(Gravity.CENTER);
-        giftCheck.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText));
-        giftCheck.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-        giftCheck.setPadding(AndroidUtilities.dp(16), 0, AndroidUtilities.dp(16), 0);
-        giftCheck.setOnClickListener(v -> {
-            giftCheck.setEnabled(false);
-            TL_stars.checkCanSendGift request = new TL_stars.checkCanSendGift();
-            request.gift_id = 5868290979907241513L;
-            ConnectionsManager.getInstance(currentAccount).sendRequest(request, (response, error) ->
-                    AndroidUtilities.runOnUIThread(() -> {
-                        giftCheck.setEnabled(true);
-                        String message;
-                        if (response instanceof TL_stars.checkCanSendGiftResultOk) {
-                            message = "Telegram разрешает отправку этого подарка.";
-                        } else if (response instanceof TL_stars.checkCanSendGiftResultFail) {
-                            message = "Telegram сейчас не разрешает отправку этого подарка.";
-                        } else if (error != null) {
-                            message = "Не удалось проверить подарок: ошибка Telegram.";
-                        } else {
-                            message = "Telegram не вернул понятный результат проверки.";
-                        }
-                        new android.app.AlertDialog.Builder(context)
-                                .setTitle("Рождественский мишка")
-                                .setMessage(message)
-                                .setPositiveButton("ОК", null)
-                                .show();
-                    }));
-        });
-        content.addView(giftCheck, LayoutHelper.createFrame(
-                LayoutHelper.MATCH_PARENT, 52, Gravity.TOP, 0, 54, 0, 0
-        ));
-
         fragmentView = content;
         return fragmentView;
     }
@@ -851,40 +816,6 @@ public class QwbzrqgramSettingsActivity extends BaseFragment {
             hideChannelAds.setChecked(enabled);
         });
         content.addView(hideChannelAds, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 50));
-
-        TextView giftCheck = new TextView(context);
-        giftCheck.setText("Проверить отправку Рождественского мишки");
-        giftCheck.setTextSize(16);
-        giftCheck.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText));
-        giftCheck.setGravity(Gravity.CENTER_VERTICAL);
-        giftCheck.setPadding(AndroidUtilities.dp(16), 0, AndroidUtilities.dp(16), 0);
-        giftCheck.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-        giftCheck.setMinHeight(AndroidUtilities.dp(50));
-        giftCheck.setOnClickListener(v -> {
-            giftCheck.setEnabled(false);
-            TL_stars.checkCanSendGift request = new TL_stars.checkCanSendGift();
-            request.gift_id = 5868290979907241513L;
-            ConnectionsManager.getInstance(currentAccount).sendRequest(request, (response, error) ->
-                    AndroidUtilities.runOnUIThread(() -> {
-                        giftCheck.setEnabled(true);
-                        String message;
-                        if (response instanceof TL_stars.checkCanSendGiftResultOk) {
-                            message = "Telegram разрешает отправку этого подарка.";
-                        } else if (response instanceof TL_stars.checkCanSendGiftResultFail) {
-                            message = "Telegram сейчас не разрешает отправку этого подарка.";
-                        } else if (error != null) {
-                            message = "Не удалось проверить подарок: ошибка Telegram.";
-                        } else {
-                            message = "Telegram не вернул понятный результат проверки.";
-                        }
-                        new android.app.AlertDialog.Builder(context)
-                                .setTitle("Рождественский мишка")
-                                .setMessage(message)
-                                .setPositiveButton("ОК", null)
-                                .show();
-                    }));
-        });
-        content.addView(giftCheck, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 50));
         fragmentView = content;
         return fragmentView;
     }
@@ -1111,6 +1042,13 @@ if data.count(detail_bind_marker) != 1:
     raise SystemExit("Could not locate ProfileActivity phone detail binding.")
 data = data.replace(detail_bind_marker, """                    } else if (position == qwbzrqgramTelegramIdRow) {
                         detailCell.setTextAndValue(String.valueOf(userId), "Telegram ID", false);
+                        detailCell.setOnClickListener(v -> {
+                            if (AndroidUtilities.addToClipboard(String.valueOf(userId))) {
+                                BulletinFactory.of(ProfileActivity.this)
+                                        .createCopyBulletin("Telegram ID скопирован")
+                                        .show();
+                            }
+                        });
                     } else if (position == phoneRow) {""", 1)
 profile.write_text(data, encoding="utf-8")
 
