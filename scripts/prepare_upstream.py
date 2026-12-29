@@ -1062,13 +1062,13 @@ data = data.replace(type_marker, "            } else if (position == qwbzrqgramV
 text_detail_marker = "            } else if (position == phoneRow || position == locationRow || position == numberRow || position == birthdayRow) {"
 if data.count(text_detail_marker) != 1:
     raise SystemExit("Could not locate ProfileActivity text-detail view type mapping.")
-data = data.replace(text_detail_marker, text_detail_marker + "\n                return VIEW_TYPE_TEXT_DETAIL;\n            } else if (position == qwbzrqgramTelegramIdRow) {\n                return VIEW_TYPE_TEXT_DETAIL;", 1)
+data = data.replace(text_detail_marker, "            } else if (position == phoneRow || position == locationRow || position == numberRow || position == birthdayRow || position == qwbzrqgramTelegramIdRow) {", 1)
 bind_marker = "                    if (position == infoSectionRow) {"
 if data.count(bind_marker) != 1:
     raise SystemExit("Could not locate ProfileActivity shadow-text binding.")
 data = data.replace(bind_marker, """                    if (position == qwbzrqgramTelegramIdRow) {
                         detailCell.setTextAndValue(String.valueOf(userId), "Telegram ID", false);
-                    } else if (position == infoSectionRow) {
+                    } else if (position == qwbzrqgramVerificationInfoRow) {
                         cell.setText(org.telegram.messenger.QwbzrqgramVerification.profileNotice());
                         cell.setFixedSize(0);
                     } else if (position == infoSectionRow) {""", 1)
