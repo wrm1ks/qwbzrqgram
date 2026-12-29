@@ -1209,12 +1209,6 @@ if "QwbzrqgramConfig.adminToken()" not in settings_data:
             @Override public void afterTextChanged(android.text.Editable e) {}
         });
 
-        TextView adminNote = new TextView(context);
-        adminNote.setText("Токен хранится в данных приложения. Не передавай его другим людям.");
-        adminNote.setTextSize(13);
-        adminNote.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
-        adminNote.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(4), AndroidUtilities.dp(16), AndroidUtilities.dp(8));
-        content.addView(adminNote, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 """
     settings_data = settings_data.replace(settings_marker, admin_settings + settings_marker, 1)
     settings_path.write_text(settings_data, encoding="utf-8")
