@@ -40,8 +40,20 @@ export default {
 
     if (request.method === "POST" && url.pathname === "/v1/admin/verify") {
       const auth = request.headers.get("authorization") || "";
-      if (!env.ADMIN_TOKEN || auth !== `Bearer ${env.ADMIN_TOKEN}`) {
-        return json({ error: "unauthorized" }, 401);
+      const configuredToken = String(env.ADMIN_TOKEN || "").trim();
+      const suppliedToken = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+
+      if (!configuredToken) {
+        return json({ error: "admin_token_not_configured" }, 500);
+      }
+      if (!suppliedToken || suppliedToken !== configuredToken) {
+        return json({
+          error: "authorization_mismatch",
+          authorization_header_present: Boolean(auth),
+          bearer_prefix_present: auth.startsWith("Bearer "),
+          supplied_token_length: suppliedToken.length,
+          configured_token_length: configuredToken.length
+        }, 401);
       }
 
       let body;
