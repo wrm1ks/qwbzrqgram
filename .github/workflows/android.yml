@@ -76,6 +76,13 @@ jobs:
             git -C upstream submodule update --init --recursive --depth 1
           fi
 
+          # The cache stores the working tree as well as Git objects. Previous
+          # runs may have left QWBZRQGRAM-generated files and edits in it.
+          # Restore a pristine upstream tree before applying our patches.
+          git -C upstream reset --hard "$TELEGRAM_UPSTREAM_SHA"
+          git -C upstream clean -fd
+          git -C upstream submodule foreach --recursive 'git reset --hard && git clean -fd'
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
