@@ -965,7 +965,7 @@ dialog.write_text(data, encoding="utf-8")
 config_path = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramConfig.java"
 config_data = config_path.read_text(encoding="utf-8")
 if "KEY_ADMIN_TOKEN" not in config_data:
-    class_end = config_data.rfind("\\n}")
+    class_end = config_data.rfind("\n}")
     if class_end < 0:
         raise SystemExit("Could not safely locate QWBZRQGRAM config class closing brace.")
     admin_preferences = """
