@@ -846,10 +846,13 @@ manifest.write_text(data, encoding="utf-8")
 verification_java = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramVerification.java"
 verification_java.write_text("""package org.telegram.messenger;
 
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
-import android.text.style.ForegroundColorSpan;
+import android.text.style.ReplacementSpan;
 import android.os.SystemClock;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -883,10 +886,48 @@ public final class QwbzrqgramVerification {
     public static CharSequence decorate(long userId, CharSequence name, int themeColor) {
         if (name == null || !isVerified(userId)) return name;
         SpannableStringBuilder result = new SpannableStringBuilder(name);
-        result.append("  ✓");
-        result.setSpan(new ForegroundColorSpan(themeColor), name.length(), result.length(),
+        int start = result.length();
+        result.append("  \uFFFC");
+        result.setSpan(new VerificationBadgeSpan(), start + 2, result.length(),
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return result;
+    }
+
+    /** Telegram-style blue circular verification badge with a white checkmark. */
+    private static final class VerificationBadgeSpan extends ReplacementSpan {
+        private final Paint circlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint checkPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        VerificationBadgeSpan() {
+            circlePaint.setColor(Color.rgb(51, 144, 236));
+            circlePaint.setStyle(Paint.Style.FILL);
+            checkPaint.setColor(Color.WHITE);
+            checkPaint.setStyle(Paint.Style.STROKE);
+            checkPaint.setStrokeWidth(AndroidUtilities.dp(1.7f));
+            checkPaint.setStrokeCap(Paint.Cap.ROUND);
+            checkPaint.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        @Override
+        public int getSize(Paint paint, CharSequence text, int start, int end,
+                           Paint.FontMetricsInt fm) {
+            return AndroidUtilities.dp(14);
+        }
+
+        @Override
+        public void draw(Canvas canvas, CharSequence text, int start, int end,
+                         float x, int top, int y, int bottom, Paint paint) {
+            float radius = AndroidUtilities.dp(6);
+            float cx = x + AndroidUtilities.dp(7);
+            float cy = (top + bottom) / 2f;
+            canvas.drawCircle(cx, cy, radius, circlePaint);
+
+            Path check = new Path();
+            check.moveTo(cx - AndroidUtilities.dp(3.0f), cy);
+            check.lineTo(cx - AndroidUtilities.dp(0.8f), cy + AndroidUtilities.dp(2.2f));
+            check.lineTo(cx + AndroidUtilities.dp(3.4f), cy - AndroidUtilities.dp(2.5f));
+            canvas.drawPath(check, checkPaint);
+        }
     }
 
     public static void refreshIfNeeded() {
