@@ -660,11 +660,7 @@ public class QwbzrqgramCommandsActivity extends BaseFragment {
         addCommand(context, items, ".stop",
                 "Останавливает текущую последовательность отправки сообщений.");
         addCommand(context, items, ".premium [ID]",
-                "Выдаёт пользователю бессрочный QWBZRQGRAM Premium.");
-        addCommand(context, items, ".unpremium [ID]",
-                "Снимает QWBZRQGRAM Premium с пользователя.");
 
-        ScrollView scroll = new ScrollView(context);
         scroll.setFillViewport(true);
         scroll.addView(items);
         scroll.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
