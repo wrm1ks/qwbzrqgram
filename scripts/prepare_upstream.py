@@ -531,6 +531,76 @@ data = data.replace(service_marker, """        enabled = enabled || QwbzrqgramCo
 """ + service_marker, 1)
 application_loader.write_text(data, encoding="utf-8")
 
+# Keep Telegram's connection service alive as a foreground service while auto-reply is enabled.
+notifications_service = root / "TMessagesProj/src/main/java/org/telegram/messenger/NotificationsService.java"
+service_data = notifications_service.read_text(encoding="utf-8")
+service_import = "import android.app.Service;"
+if service_data.count(service_import) != 1:
+    raise SystemExit("Could not safely add foreground notification imports.")
+service_data = service_data.replace(service_import, """import android.app.Service;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.os.Build;""", 1)
+service_method = re.compile(r"public int onStartCommand\(Intent intent, int flags, int startId\) \{\s*return START_STICKY;\s*\}")
+service_replacement = """public int onStartCommand(Intent intent, int flags, int startId) {
+        if (QwbzrqgramConfig.autoReplyEnabled()) {
+            final String channelId = "qwbzrqgram_auto_reply";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel channel = new NotificationChannel(
+                        channelId, "Автоответчик", NotificationManager.IMPORTANCE_LOW);
+                channel.setDescription("Фоновая работа автоответчика Qwbzrqgram");
+                NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (manager != null) manager.createNotificationChannel(channel);
+            }
+            Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? new Notification.Builder(this, channelId)
+                    : new Notification.Builder(this);
+            Notification notification = builder
+                    .setSmallIcon(android.R.drawable.stat_notify_chat)
+                    .setContentTitle("Qwbzrqgram")
+                    .setContentText("Автоответчик работает")
+                    .setOngoing(true)
+                    .setShowWhen(false)
+                    .build();
+            startForeground(71326, notification);
+        } else {
+            stopForeground(true);
+        }
+        return START_STICKY;
+    }"""
+service_data, service_count = service_method.subn(service_replacement, service_data, count=1)
+if service_count != 1:
+    raise SystemExit("Could not safely convert NotificationsService to a foreground service.")
+notifications_service.write_text(service_data, encoding="utf-8")
+
+standalone_manifest = root / "TMessagesProj/config/release/AndroidManifest_standalone.xml"
+manifest_data = standalone_manifest.read_text(encoding="utf-8")
+remote_permission = '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />'
+if remote_permission not in manifest_data:
+    fg_permission = '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />'
+    if manifest_data.count(fg_permission) != 1:
+        raise SystemExit("Could not safely add remote-messaging foreground-service permission.")
+    manifest_data = manifest_data.replace(fg_permission, fg_permission + "\n" + remote_permission, 1)
+service_decl = '<service android:name="org.telegram.messenger.NotificationsService" android:exported="false" android:foregroundServiceType="remoteMessaging" />'
+if 'android:name="org.telegram.messenger.NotificationsService"' not in manifest_data:
+    close_app = "</application>"
+    if manifest_data.count(close_app) != 1:
+        raise SystemExit("Could not safely add NotificationsService to standalone manifest.")
+    manifest_data = manifest_data.replace(close_app, "    " + service_decl + "\n" + close_app, 1)
+else:
+    manifest_data, service_count = re.subn(
+        r'<service(?=[^>]*android:name="org\.telegram\.messenger\.NotificationsService")[^>]*/?>',
+        service_decl,
+        manifest_data,
+        count=1,
+        flags=re.DOTALL
+    )
+    if service_count != 1:
+        raise SystemExit("Could not safely update NotificationsService manifest declaration.")
+standalone_manifest.write_text(manifest_data, encoding="utf-8")
+
+
 commands_page = root / "TMessagesProj/src/main/java/org/telegram/ui/QwbzrqgramCommandsActivity.java"
 commands_page.write_text("""package org.telegram.ui;
 
