@@ -2,6 +2,9 @@ name = "qwbzrqgram"
 main = "worker.js"
 compatibility_date = "2026-12-29"
 
+[vars]
+ADMIN_TELEGRAM_ID = "6914732497"
+
 [[kv_namespaces]]
 binding = "VERIFIED_USERS"
 id = "a92516d340f54db5aa3c94565d9b7e6b"
