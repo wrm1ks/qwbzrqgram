@@ -110,15 +110,28 @@ jobs:
             ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
           key: android-sdk-${{ runner.os }}-platform36-buildtools36-cmake3.22.1-ndk27.2.12479018
 
-      - name: Install Android toolchain
+      - name: Install missing Android toolchain components
         run: |
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)"
-          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
+          packages=()
+          [ -d "$ANDROID_HOME/platforms/android-36" ] || packages+=("platforms;android-36")
+          [ -d "$ANDROID_HOME/build-tools/36.0.0" ] || packages+=("build-tools;36.0.0")
+          [ -d "$ANDROID_HOME/cmake/3.22.1" ] || packages+=("cmake;3.22.1")
+          [ -d "$ANDROID_HOME/ndk/27.2.12479018" ] || packages+=("ndk;27.2.12479018")
+          if [ "${#packages[@]}" -gt 0 ]; then
+            "$SDKMANAGER" --install "${packages[@]}"
+          else
+            echo "Android toolchain already restored from cache."
+          fi
 
       - name: Install native compilation cache
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ccache
+          if ! command -v ccache >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ccache
+          else
+            echo "ccache is already available on the runner."
+          fi
           ccache --version
 
       - name: Restore native build intermediates
