@@ -9,11 +9,6 @@ on:
 permissions:
   contents: write
 
-# Keep only one Android build active for this branch. A newer push replaces
-# an older pending run instead of consuming another runner in parallel.
-concurrency:
-  group: qwbzrqgram-android-${{ github.ref }}
-  cancel-in-progress: false
 
 jobs:
   build:
