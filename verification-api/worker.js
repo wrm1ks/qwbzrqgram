@@ -197,6 +197,13 @@ async function handleTelegramUpdate(update, env) {
   if (enabled) ids.add(action.id); else ids.delete(action.id);
   const sorted = [...ids].sort((a, b) => a.localeCompare(b));
   await env.VERIFIED_USERS.put(key, JSON.stringify(sorted));
+  if (!isVerify && !enabled) {
+    for (const emojiKey of ["premium_profile_emojis_v1", "premium_profile_emoji_ids_v1", "premium_profile_emoji_alt_v1"]) {
+      const values = await env.VERIFIED_USERS.get(emojiKey, "json") || {};
+      delete values[action.id];
+      await env.VERIFIED_USERS.put(emojiKey, JSON.stringify(values));
+    }
+  }
 
   const statusName = isVerify ? "верификация Qwbzrqgram" : "Qwbzrqgram Premium";
   const granted = enabled
