@@ -1179,7 +1179,7 @@ data = data.replace(row_marker, row_marker + """
                 if (user != null && org.telegram.messenger.QwbzrqgramVerification.isVerified(user.id)) {
                     qwbzrqgramVerificationInfoRow = rowCount++;
                 }""", 1)
-type_marker = "            } else if (position == infoSectionRow || position == infoAffiliateRow) {"
+type_marker = "            } else if (position == infoSectionRow || position == infoAffiliateRow || position == agentProvidersInfoRow) {"
 if data.count(type_marker) != 1:
     raise SystemExit("Could not locate ProfileActivity shadow-text view type mapping.")
 data = data.replace(type_marker, "            } else if (position == qwbzrqgramVerificationInfoRow || position == infoSectionRow || position == infoAffiliateRow) {", 1)
