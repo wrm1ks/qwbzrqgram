@@ -65,14 +65,14 @@ async function handleTelegramUpdate(update, env) {
   if (first === "/start" || first.startsWith("/start@")) {
     await telegramApi(env, "sendMessage", {
       chat_id: chatId,
-      text: "Добро пожаловать в Qwbzrqgram Bot! 💜\n\nЯ помогу проверить статусы аккаунта и получать уведомления о верификации и Premium.\n\nКоманды: /id, /premium, /help"
+      text: "Добро пожаловать в Qwbzrqgram Bot! 💜\n\nЯ помогу проверить статусы аккаунта и получать уведомления о верификации и Premium.\n\nКоманды: /id, /profile, /help"
     });
     return;
   }
   if (first === "/help" || first.startsWith("/help@")) {
     await telegramApi(env, "sendMessage", {
       chat_id: chatId,
-      text: "Команды пользователя:\n/id — показать ваш Telegram ID\n/premium — проверить Qwbzrqgram Premium"
+      text: "Команды пользователя:\n/id — показать ваш Telegram ID\n/profile — проверить верификацию и Telegram Premium"
     });
     return;
   }
@@ -80,11 +80,18 @@ async function handleTelegramUpdate(update, env) {
     await telegramApi(env, "sendMessage", { chat_id: chatId, text: "Ваш Telegram ID: " + userId });
     return;
   }
-  if (first === "/premium" || first.startsWith("/premium@")) {
-    const ids = await env.VERIFIED_USERS.get("premium_users_v1", "json") || [];
+  if (first === "/profile" || first.startsWith("/profile@")) {
+    const verifiedIds = await env.VERIFIED_USERS.get(KEY, "json") || [];
+    const premiumIds = await env.VERIFIED_USERS.get("premium_users_v1", "json") || [];
+    const verified = verifiedIds.includes(userId);
+    const telegramPremium = message.from.is_premium === true;
+    const qwbzrqPremium = premiumIds.includes(userId);
     await telegramApi(env, "sendMessage", {
       chat_id: chatId,
-      text: ids.includes(userId) ? "💎 У вас активен Qwbzrqgram Premium." : "У вас пока нет Qwbzrqgram Premium."
+      text: "👤 Ваш профиль Qwbzrqgram\\n\\n" +
+        "🛡 Верификация: " + (verified ? "✅ Есть" : "❌ Нет") + "\\n" +
+        "⭐ Telegram Premium: " + (telegramPremium ? "✅ Активен" : "❌ Неактивен") + "\\n" +
+        "💎 Qwbzrqgram Premium: " + (qwbzrqPremium ? "✅ Активен" : "❌ Неактивен")
     });
     return;
   }
