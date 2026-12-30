@@ -1018,6 +1018,132 @@ data = data.replace(picker_gate, "if (user.self && (getMessagesController().isPr
 profile.write_text(data, encoding="utf-8")
 
 
+
+# Carry QWBZRQGRAM custom-emoji document IDs inside invisible message metadata.
+# Non-QWBZRQGRAM Telegram clients retain and display the plain fallback emoji.
+chat_emoji_java = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramChatEmoji.java"
+chat_emoji_java.write_text("""package org.telegram.messenger;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+
+public final class QwbzrqgramChatEmoji {
+    private static final char SEP = '\\u2063';
+    private static final char ZERO = '\\u200b';
+    private static final char ONE = '\\u200c';
+    private static final int META_BITS = 80;
+    private QwbzrqgramChatEmoji() {}
+
+    private static String marker(long documentId, int length) {
+        StringBuilder out = new StringBuilder(META_BITS + 2).append(SEP);
+        for (int bit = 79; bit >= 0; bit--) {
+            boolean value = bit >= 16
+                    ? ((documentId >>> (bit - 16)) & 1L) != 0
+                    : ((length >>> bit) & 1) != 0;
+            out.append(value ? ONE : ZERO);
+        }
+        return out.append(SEP).toString();
+    }
+
+    public static String encode(String text, ArrayList<TLRPC.MessageEntity> entities) {
+        if (text == null || entities == null || entities.isEmpty()) return text;
+        ArrayList<TLRPC.TL_messageEntityCustomEmoji> custom = new ArrayList<>();
+        for (TLRPC.MessageEntity entity : entities) {
+            if (entity instanceof TLRPC.TL_messageEntityCustomEmoji) {
+                custom.add((TLRPC.TL_messageEntityCustomEmoji) entity);
+            }
+        }
+        Collections.sort(custom, (a, b) -> b.offset - a.offset);
+        StringBuilder result = new StringBuilder(text);
+        for (TLRPC.TL_messageEntityCustomEmoji entity : custom) {
+            int position = entity.offset + entity.length;
+            if (entity.offset < 0 || entity.length <= 0 || position > result.length()
+                    || entity.document_id <= 0) continue;
+            String metadata = marker(entity.document_id, entity.length);
+            result.insert(position, metadata);
+            for (TLRPC.MessageEntity other : entities) {
+                if (other == entity) continue;
+                if (other.offset >= position) other.offset += metadata.length();
+                else if (other.offset + other.length > position) other.length += metadata.length();
+            }
+            entities.remove(entity);
+        }
+        return result.toString();
+    }
+
+    public static void decode(TLRPC.Message message) {
+        if (message == null || message.message == null) return;
+        String text = message.message;
+        ArrayList<TLRPC.MessageEntity> restored = message.entities == null
+                ? new ArrayList<>() : new ArrayList<>(message.entities);
+        StringBuilder clean = new StringBuilder(text);
+        int search = clean.length();
+        while (search > 0) {
+            int end = clean.lastIndexOf(String.valueOf(SEP), search - 1);
+            if (end < 0 || end + META_BITS + 1 >= clean.length()
+                    || clean.charAt(end + META_BITS + 1) != SEP) break;
+            long documentId = 0;
+            int length = 0;
+            boolean valid = true;
+            for (int i = 0; i < META_BITS; i++) {
+                char bit = clean.charAt(end + 1 + i);
+                if (bit != ZERO && bit != ONE) { valid = false; break; }
+                if (i < 64) documentId = (documentId << 1) | (bit == ONE ? 1 : 0);
+                else length = (length << 1) | (bit == ONE ? 1 : 0);
+            }
+            int markerLength = META_BITS + 2;
+            if (!valid || documentId <= 0 || length <= 0 || end < length) {
+                search = end;
+                continue;
+            }
+            TLRPC.TL_messageEntityCustomEmoji entity = new TLRPC.TL_messageEntityCustomEmoji();
+            entity.offset = end - length;
+            entity.length = length;
+            entity.document_id = documentId;
+            restored.add(entity);
+            clean.delete(end, end + markerLength);
+            for (TLRPC.MessageEntity other : restored) {
+                if (other == entity) continue;
+                if (other.offset >= end + markerLength) other.offset -= markerLength;
+                else if (other.offset + other.length > end) other.length -= markerLength;
+            }
+            search = end;
+        }
+        if (clean.length() != text.length()) {
+            Collections.sort(restored, Comparator.comparingInt(a -> a.offset));
+            message.message = clean.toString();
+            message.entities = restored;
+        }
+    }
+}
+""", encoding="utf-8")
+
+send_helper = root / "TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java"
+send_data = send_helper.read_text(encoding="utf-8")
+send_anchor = "        ArrayList<TLRPC.MessageEntity> entities = sendMessageParams.entities;"
+if send_data.count(send_anchor) != 1:
+    raise SystemExit("Could not safely locate outgoing message entity setup.")
+send_data = send_data.replace(send_anchor, send_anchor + """
+        if (entities != null && message != null) {
+            message = QwbzrqgramChatEmoji.encode(message, entities);
+        }
+        if (entities != null && caption != null) {
+            caption = QwbzrqgramChatEmoji.encode(caption, entities);
+        }""", 1)
+send_helper.write_text(send_data, encoding="utf-8")
+
+message_object = root / "TMessagesProj/src/main/java/org/telegram/messenger/MessageObject.java"
+message_data = message_object.read_text(encoding="utf-8")
+message_anchor = "        messageOwner = message;\\n        replyMessageObject = replyToMessage;"
+if message_data.count(message_anchor) != 1:
+    raise SystemExit("Could not safely locate incoming message initialization.")
+message_data = message_data.replace(message_anchor, """        messageOwner = message;
+        QwbzrqgramChatEmoji.decode(messageOwner);
+        replyMessageObject = replyToMessage;""", 1)
+message_object.write_text(message_data, encoding="utf-8")
+
+
 # Independent QWBZRQGRAM Premium membership and badge.
 premium_java = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramPremium.java"
 premium_java.write_text("""package org.telegram.messenger;
