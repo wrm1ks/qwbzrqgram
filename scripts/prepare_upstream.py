@@ -1003,6 +1003,14 @@ data = data.replace(profile_needle, """                nameTextView.setText(org.
                         userId, org.telegram.messenger.QwbzrqgramPremium.decorateProfile(userId, newString), Theme.getColor(Theme.key_profile_title)));""", 1)
 profile.write_text(data, encoding="utf-8")
 
+# Reuse Telegram's native animated-emoji status picker, but keep the selection
+# inside QWBZRQGRAM instead of changing the user's real Telegram status.
+status_picker_call = "getMessagesController().updateEmojiStatus(currentChat == null ? 0 : -currentChat.id, emojiStatus, gift);"
+if data.count(status_picker_call) != 1:
+    raise SystemExit("Could not safely locate native emoji-status selection callback.")
+data = data.replace(status_picker_call, "org.telegram.messenger.QwbzrqgramPremium.setStatusEmoji(userId, documentId);", 1)
+profile.write_text(data, encoding="utf-8")
+
 
 # Independent QWBZRQGRAM Premium membership and badge.
 premium_java = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramPremium.java"
@@ -1030,6 +1038,7 @@ public final class QwbzrqgramPremium {
     private static final String ENDPOINT = "https://qwbzrqgram.s6229378.workers.dev/v1/premium";
     private static final Set<Long> MEMBERS = Collections.synchronizedSet(new HashSet<>());
     private static final java.util.concurrent.ConcurrentHashMap<Long, String> PROFILE_EMOJIS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<Long, Long> PROFILE_EMOJI_IDS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static volatile long lastRefresh;
     private static volatile boolean loaded;
@@ -1044,23 +1053,40 @@ public final class QwbzrqgramPremium {
     public static CharSequence decorate(long userId, CharSequence name) {
         if (name == null || !isPremium(userId)) return name;
         SpannableStringBuilder result = new SpannableStringBuilder(name);
+        Long statusEmojiId = PROFILE_EMOJI_IDS.get(userId);
         int start = result.length();
         result.append("  \\uFFFC");
-        result.setSpan(new PremiumBadgeSpan(), start + 2, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (statusEmojiId != null && statusEmojiId > 0) {
+            result.setSpan(new org.telegram.ui.Components.AnimatedEmojiSpan(statusEmojiId, null),
+                    start + 2, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        } else {
+            result.setSpan(new PremiumBadgeSpan(), start + 2, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
         return result;
     }
 
     public static CharSequence decorateProfile(long userId, CharSequence name) {
         if (name == null || !isPremium(userId)) return name;
-        CharSequence decorated = decorate(userId, name);
-        String emoji = PROFILE_EMOJIS.get(userId);
-        if (emoji == null || emoji.isEmpty()) return decorated;
-        SpannableStringBuilder result = new SpannableStringBuilder(decorated);
-        result.append("  ").append(emoji);
-        return result;
+        return decorate(userId, name);
+    }
+
+    public static void setStatusEmoji(long userId, Long documentId) {
+        if (documentId == null || documentId <= 0) PROFILE_EMOJI_IDS.remove(userId);
+        else PROFILE_EMOJI_IDS.put(userId, documentId);
+        android.content.SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences("qwbzrqgram_status_emojis", android.content.Context.MODE_PRIVATE);
+        if (documentId == null || documentId <= 0) prefs.edit().remove(String.valueOf(userId)).apply();
+        else prefs.edit().putLong(String.valueOf(userId), documentId).apply();
+    }
+
+    private static void loadLocalStatusEmoji() {
+        android.content.SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences("qwbzrqgram_status_emojis", android.content.Context.MODE_PRIVATE);
+        for (String key : prefs.getAll().keySet()) {
+            try { PROFILE_EMOJI_IDS.put(Long.parseLong(key), prefs.getLong(key, 0)); } catch (Exception ignored) {}
+        }
     }
 
     private static void refreshIfNeeded() {
+        if (!loaded) loadLocalStatusEmoji();
         long now = System.currentTimeMillis();
         if (running || (loaded && now - lastRefresh < 60000)) return;
         synchronized (QwbzrqgramPremium.class) {
@@ -1086,6 +1112,16 @@ public final class QwbzrqgramPremium {
                 }
                 MEMBERS.clear();
                 MEMBERS.addAll(updated);
+                PROFILE_EMOJI_IDS.clear();
+                org.json.JSONObject profileEmojiIds = response.optJSONObject("profile_emoji_ids");
+                if (profileEmojiIds != null) {
+                    java.util.Iterator<String> keys = profileEmojiIds.keys();
+                    while (keys.hasNext()) {
+                        String key = keys.next();
+                        try { PROFILE_EMOJI_IDS.put(Long.parseLong(key), profileEmojiIds.getLong(key)); }
+                        catch (Exception ignored) {}
+                    }
+                }
                 PROFILE_EMOJIS.clear();
                 org.json.JSONObject profileEmojis = response.optJSONObject("profile_emojis");
                 if (profileEmojis != null) {
