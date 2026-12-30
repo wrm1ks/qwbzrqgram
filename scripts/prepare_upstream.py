@@ -1136,6 +1136,7 @@ public final class QwbzrqgramPremium {
                         catch (Exception ignored) {}
                     }
                 }
+                loadLocalStatusEmoji();
                 loaded = true;
                 lastRefresh = System.currentTimeMillis();
             } catch (Exception ignored) {
