@@ -18,6 +18,110 @@ function validId(value) {
   return /^\d{5,20}$/.test(id) ? id : null;
 }
 
+
+
+async function telegramApi(env, method, payload) {
+  const token = String(env.BOT_TOKEN || "").trim();
+  if (!token) throw new Error("bot_token_not_configured");
+  const response = await fetch("https://api.telegram.org/bot" + token + "/" + method, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok || !result.ok) throw new Error("telegram_api_error");
+  return result.result;
+}
+
+async function notifyTelegramUser(env, userId, message) {
+  const chatId = await env.VERIFIED_USERS.get("bot_chat_" + userId);
+  if (!chatId) return false;
+  try {
+    await telegramApi(env, "sendMessage", { chat_id: chatId, text: message });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function parseAdminCommand(text) {
+  const parts = String(text || "").trim().split(/\s+/);
+  const command = (parts[0] || "").toLowerCase().replace(/^\//, "").replace(/^\./, "").split("@")[0];
+  const id = validId(parts[1]);
+  if (!["verify", "unverify", "premium", "unpremium"].includes(command)) return null;
+  return { command, id };
+}
+
+async function handleTelegramUpdate(update, env) {
+  const message = update && update.message;
+  if (!message || !message.chat || message.chat.type !== "private" || !message.from) return;
+  const chatId = String(message.chat.id);
+  const userId = validId(message.from.id);
+  if (!userId) return;
+  await env.VERIFIED_USERS.put("bot_chat_" + userId, chatId);
+  const input = String(message.text || "").trim();
+  const first = input.split(/\s+/, 1)[0].toLowerCase();
+
+  if (first === "/start" || first.startsWith("/start@")) {
+    await telegramApi(env, "sendMessage", {
+      chat_id: chatId,
+      text: "Добро пожаловать в Qwbzrqgram Bot! 💜\n\nЯ помогу проверить статусы аккаунта и получать уведомления о верификации и Premium.\n\nКоманды: /id, /premium, /help"
+    });
+    return;
+  }
+  if (first === "/help" || first.startsWith("/help@")) {
+    await telegramApi(env, "sendMessage", {
+      chat_id: chatId,
+      text: "Команды пользователя:\n/id — показать ваш Telegram ID\n/premium — проверить Qwbzrqgram Premium\n\nАдминистраторские команды доступны только главному администратору:\n.verify ID / .unverify ID\n.premium ID / .unpremium ID"
+    });
+    return;
+  }
+  if (first === "/id" || first.startsWith("/id@")) {
+    await telegramApi(env, "sendMessage", { chat_id: chatId, text: "Ваш Telegram ID: " + userId });
+    return;
+  }
+  if (first === "/premium" || first.startsWith("/premium@")) {
+    const ids = await env.VERIFIED_USERS.get("premium_users_v1", "json") || [];
+    await telegramApi(env, "sendMessage", {
+      chat_id: chatId,
+      text: ids.includes(userId) ? "💎 У вас активен Qwbzrqgram Premium." : "У вас пока нет Qwbzrqgram Premium."
+    });
+    return;
+  }
+
+  const action = parseAdminCommand(input);
+  if (!action) return;
+  const adminId = validId(env.ADMIN_TELEGRAM_ID);
+  if (!adminId || userId !== adminId) {
+    await telegramApi(env, "sendMessage", { chat_id: chatId, text: "⛔ Эта команда доступна только главному администратору." });
+    return;
+  }
+  if (!action.id) {
+    await telegramApi(env, "sendMessage", { chat_id: chatId, text: "Укажите корректный Telegram ID. Пример: ." + action.command + " 123456789" });
+    return;
+  }
+
+  const isVerify = action.command === "verify" || action.command === "unverify";
+  const enabled = action.command === "verify" || action.command === "premium";
+  const key = isVerify ? KEY : "premium_users_v1";
+  const ids = new Set((await env.VERIFIED_USERS.get(key, "json")) || []);
+  if (enabled) ids.add(action.id); else ids.delete(action.id);
+  const sorted = [...ids].sort((a, b) => a.localeCompare(b));
+  await env.VERIFIED_USERS.put(key, JSON.stringify(sorted));
+
+  const statusName = isVerify ? "верификация Qwbzrqgram" : "Qwbzrqgram Premium";
+  const granted = enabled
+    ? "🎉 Вам выдана " + statusName + "!"
+    : "ℹ️ С вас снята " + statusName + ".";
+  const notified = await notifyTelegramUser(env, action.id, granted);
+  const actionText = enabled ? "выдана" : "снята";
+  await telegramApi(env, "sendMessage", {
+    chat_id: chatId,
+    text: "✅ " + statusName + " пользователю " + action.id + " " + actionText + "." +
+      (notified ? "\n📩 Уведомление отправлено пользователю." : "\nℹ️ Пользователь ещё не запускал бота — уведомление пока отправить нельзя.")
+  });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
