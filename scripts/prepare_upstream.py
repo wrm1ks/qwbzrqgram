@@ -1009,6 +1009,10 @@ status_picker_call = "getMessagesController().updateEmojiStatus(currentChat == n
 if data.count(status_picker_call) != 1:
     raise SystemExit("Could not safely locate native emoji-status selection callback.")
 data = data.replace(status_picker_call, "org.telegram.messenger.QwbzrqgramPremium.setStatusEmoji(userId, documentId);", 1)
+picker_gate = "if (user.self && getMessagesController().isPremiumUser(user)) {"
+if data.count(picker_gate) != 1:
+    raise SystemExit("Could not safely locate native Premium status-picker access gate.")
+data = data.replace(picker_gate, "if (user.self && (getMessagesController().isPremiumUser(user) || org.telegram.messenger.QwbzrqgramPremium.isPremium(user.id))) {", 1)
 profile.write_text(data, encoding="utf-8")
 
 
