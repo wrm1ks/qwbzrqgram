@@ -1748,3 +1748,20 @@ if "QWBZRQGRAM_SYSTEM_BOT_ROW" not in adapter_data:
     adapter_data = adapter_data.replace(bind_marker, bind_replacement, 1)
     dialogs_adapter.write_text(adapter_data, encoding="utf-8")
 
+
+# Render the QWBZRQGRAM verification badge in the open one-to-one chat title.
+chat_title_path = root / "TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java"
+chat_title_data = chat_title_path.read_text(encoding="utf-8")
+chat_title_marker = "        setParentActivityTitle(avatarContainer.getTitleTextView().getText());"
+if chat_title_data.count(chat_title_marker) != 1:
+    raise SystemExit("Could not safely locate ChatActivity title finalization for verification badge.")
+chat_title_data = chat_title_data.replace(chat_title_marker, """        if (currentUser != null && !currentUser.self && !isThreadChat()
+                && chatMode == 0) {
+            SimpleTextView qwbzrqgramChatTitle = avatarContainer.getTitleTextView();
+            qwbzrqgramChatTitle.setText(
+                    org.telegram.messenger.QwbzrqgramVerification.decorate(
+                            currentUser.id, qwbzrqgramChatTitle.getText(),
+                            getThemedColor(Theme.key_actionBarDefaultTitle)));
+        }
+""" + chat_title_marker, 1)
+chat_title_path.write_text(chat_title_data, encoding="utf-8")
