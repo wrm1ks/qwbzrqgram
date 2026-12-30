@@ -171,10 +171,10 @@ async function handleTelegramUpdate(update, env) {
 
   const statusName = isVerify ? "верификация Qwbzrqgram" : "Qwbzrqgram Premium";
   const granted = enabled
-    ? "🎉 Вам выдана " + statusName + "!"
+    ? "🎉 Вам " + (isVerify ? "выдана " : "выдан ") + statusName + "!"
     : "ℹ️ С вас снята " + statusName + ".";
   const notified = await notifyTelegramUser(env, action.id, granted);
-  const actionText = enabled ? "выдана" : "снята";
+  const actionText = enabled ? (isVerify ? "выдана" : "выдан") : "снята";
   await telegramApi(env, "sendMessage", {
     chat_id: chatId,
     text: "✅ " + statusName + " пользователю " + action.id + " " + actionText + "." +
