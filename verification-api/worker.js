@@ -22,6 +22,22 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    if (request.method === "POST" && url.pathname === "/telegram/webhook") {
+      const expectedSecret = String(env.TELEGRAM_WEBHOOK_SECRET || "").trim();
+      const suppliedSecret = request.headers.get("x-telegram-bot-api-secret-token") || "";
+      if (!expectedSecret || suppliedSecret !== expectedSecret) {
+        return json({ error: "unauthorized" }, 401);
+      }
+      let update;
+      try { update = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+      try {
+        await handleTelegramUpdate(update, env);
+        return json({ ok: true });
+      } catch {
+        return json({ error: "telegram_processing_failed" }, 502);
+      }
+    }
+
     if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
