@@ -1283,6 +1283,7 @@ user_cell_data = user_cell_data.replace(user_cell_marker, """    public void set
 """ + user_cell_marker, 1)
 user_cell.write_text(user_cell_data, encoding="utf-8")
 
+data = profile.read_text(encoding="utf-8")
 participants_marker = "                        userCell.setData(user, null, null, 0, position != membersEndRow - 1);"
 if data.count(participants_marker) != 1:
     raise SystemExit("Could not locate participant row binding.")
