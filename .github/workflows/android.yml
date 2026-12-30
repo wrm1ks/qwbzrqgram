@@ -9,6 +9,12 @@ on:
 permissions:
   contents: write
 
+# Keep only one Android build active for this branch. A newer push replaces
+# an older pending run instead of consuming another runner in parallel.
+concurrency:
+  group: qwbzrqgram-android-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -127,8 +133,10 @@ jobs:
       - name: Install native compilation cache
         run: |
           if ! command -v ccache >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y ccache
+            if ! sudo apt-get install -y ccache; then
+              sudo apt-get update
+              sudo apt-get install -y ccache
+            fi
           else
             echo "ccache is already available on the runner."
           fi
