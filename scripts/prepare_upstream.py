@@ -1067,6 +1067,7 @@ public final class QwbzrqgramChatEmoji {
                 if (other.offset >= position) other.offset += metadata.length();
                 else if (other.offset + other.length > position) other.length += metadata.length();
             }
+            // Remove only after the enhanced-for iteration has finished.
             entities.remove(entity);
         }
         return result.toString();
@@ -1125,11 +1126,14 @@ send_anchor = "        ArrayList<TLRPC.MessageEntity> entities = sendMessagePara
 if send_data.count(send_anchor) != 1:
     raise SystemExit("Could not safely locate outgoing message entity setup.")
 send_data = send_data.replace(send_anchor, send_anchor + """
-        if (entities != null && message != null) {
-            message = QwbzrqgramChatEmoji.encode(message, entities);
-        }
-        if (entities != null && caption != null) {
-            caption = QwbzrqgramChatEmoji.encode(caption, entities);
+        if (entities != null && !entities.isEmpty()) {
+            // Telegram applies this entity list to the single outgoing body:
+            // caption for media, otherwise message text.
+            if (caption != null) {
+                caption = QwbzrqgramChatEmoji.encode(caption, entities);
+            } else if (message != null) {
+                message = QwbzrqgramChatEmoji.encode(message, entities);
+            }
         }""", 1)
 send_helper.write_text(send_data, encoding="utf-8")
 
