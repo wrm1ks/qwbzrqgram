@@ -1796,7 +1796,7 @@ chat_title_data = chat_title_data.replace(chat_title_marker, """        if (curr
             SimpleTextView qwbzrqgramChatTitle = avatarContainer.getTitleTextView();
             qwbzrqgramChatTitle.setText(
                     org.telegram.messenger.QwbzrqgramVerification.decorate(
-                            currentUser.id, qwbzrqgramChatTitle.getText(),
+                            currentUser.id, org.telegram.messenger.QwbzrqgramPremium.decorateProfile(currentUser.id, qwbzrqgramChatTitle.getText()),
                             getThemedColor(Theme.key_actionBarDefaultTitle)));
         }
 """ + chat_title_marker, 1)
