@@ -1650,3 +1650,101 @@ gift_sheet_data = gift_sheet_data[:sticker_insert_at] + sticker_local_branch + g
 gift_sheet.write_text(gift_sheet_data, encoding="utf-8")
 
 print(f"Prepared QWBZRQGRAM release signing and branding (version {version_name}, code {version_code}).")
+
+
+# QWBZRQGRAM system chat: keep the official bot at the top of the main chat list.
+# This is a client-side row, not a Telegram pinned dialog, so it does not consume
+# the account's pinned-chat quota. It is shown only in the main folder.
+dialogs_adapter = root / "TMessagesProj/src/main/java/org/telegram/ui/Adapters/DialogsAdapter.java"
+adapter_data = dialogs_adapter.read_text(encoding="utf-8")
+if "QWBZRQGRAM_SYSTEM_BOT_ROW" not in adapter_data:
+    # Imports for opening the bot in this QWBZRQGRAM client.
+    import_marker = "import android.content.Context;"
+    if adapter_data.count(import_marker) != 1:
+        raise SystemExit("Could not safely locate DialogsAdapter imports.")
+    adapter_data = adapter_data.replace(import_marker, import_marker + "\nimport android.content.Intent;\nimport android.net.Uri;", 1)
+
+    # Count one extra synthetic row in the main chats folder, including while dialogs load.
+    empty_return = "            return (currentCount = 0);"
+    if adapter_data.count(empty_return) != 1:
+        raise SystemExit("Could not safely locate DialogsAdapter empty-list return.")
+    adapter_data = adapter_data.replace(
+        empty_return,
+        "            return (currentCount = folderId == 0 && dialogsType == 0 && !isOnlySelect ? 1 : 0);",
+        1
+    )
+    count_marker = "        currentCount = count;\n\n        return count;"
+    if adapter_data.count(count_marker) != 1:
+        raise SystemExit("Could not safely locate DialogsAdapter final item count.")
+    adapter_data = adapter_data.replace(
+        count_marker,
+        "        if (folderId == 0 && dialogsType == 0 && !isOnlySelect) count++; // QWBZRQGRAM_SYSTEM_BOT_ROW\n" + count_marker,
+        1
+    )
+
+    # Keep adapter positions aligned with the real Telegram dialog array.
+    fix_marker = "    public int fixPosition(int position) {\n"
+    if adapter_data.count(fix_marker) != 1:
+        raise SystemExit("Could not safely locate DialogsAdapter.fixPosition.")
+    adapter_data = adapter_data.replace(
+        fix_marker,
+        fix_marker + "        if (folderId == 0 && dialogsType == 0 && !isOnlySelect) position--;\n",
+        1
+    )
+    item_marker = "    public TLObject getItem(int i) {\n"
+    if adapter_data.count(item_marker) != 1:
+        raise SystemExit("Could not safely locate DialogsAdapter.getItem.")
+    adapter_data = adapter_data.replace(
+        item_marker,
+        item_marker + "        if (folderId == 0 && dialogsType == 0 && !isOnlySelect) i--;\n",
+        1
+    )
+
+    # Dedicated row type at position zero, before hints, archive rows or dialogs.
+    type_marker = "    public int getItemViewType(int i) {\n"
+    if adapter_data.count(type_marker) != 1:
+        raise SystemExit("Could not safely locate DialogsAdapter.getItemViewType.")
+    adapter_data = adapter_data.replace(
+        type_marker,
+        type_marker + "        if (folderId == 0 && dialogsType == 0 && !isOnlySelect && i == 0) return 13; // QWBZRQGRAM_SYSTEM_BOT_ROW\n",
+        1
+    )
+
+    create_marker = "            case 12: {\n                view = new TextCell(mContext);"
+    if adapter_data.count(create_marker) != 1:
+        raise SystemExit("Could not safely locate DialogsAdapter view creation switch.")
+    create_replacement = """            case 13: {
+                TextCell cell = new TextCell(mContext);
+                cell.setIsInDialogs();
+                cell.setTextAndIcon("Qwbzrqgram Bot", R.drawable.msg_bot, false);
+                cell.setOnClickListener(v -> {
+                    try {
+                        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse("tg://resolve?domain=qwbzrqgram_bot"));
+                        intent.setPackage(mContext.getPackageName());
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        mContext.startActivity(intent);
+                    } catch (Exception error) {
+                        FileLog.e(error);
+                    }
+                });
+                view = cell;
+                break;
+            }
+""" + create_marker
+    adapter_data = adapter_data.replace(create_marker, create_replacement, 1)
+
+    bind_marker = "            case 12: {\n                TextCell cell = (TextCell) holder.itemView;"
+    if adapter_data.count(bind_marker) != 1:
+        raise SystemExit("Could not safely locate DialogsAdapter binding switch.")
+    bind_replacement = """            case 13: {
+                TextCell cell = (TextCell) holder.itemView;
+                cell.setColors(Theme.key_windowBackgroundWhiteBlueText4, Theme.key_windowBackgroundWhiteBlueText4);
+                cell.setTextAndIcon("Qwbzrqgram Bot", R.drawable.msg_bot, dialogsCount != 0);
+                cell.setIsInDialogs();
+                cell.setOffsetFromImage(75);
+                break;
+            }
+""" + bind_marker
+    adapter_data = adapter_data.replace(bind_marker, bind_replacement, 1)
+    dialogs_adapter.write_text(adapter_data, encoding="utf-8")
+
