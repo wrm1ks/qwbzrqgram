@@ -152,6 +152,9 @@ jobs:
           APP_VERSION_NAME: 0.1.${{ github.run_number }}
         run: python3 scripts/prepare_upstream.py
 
+      - name: Remove administrator token input from app settings
+        run: python3 scripts/remove_admin_token_settings.py
+
       - name: Validate release keystore before compilation
         env:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
