@@ -44,6 +44,18 @@ async function notifyTelegramUser(env, userId, message) {
   }
 }
 
+
+function safeEqual(a, b) {
+  const left = new TextEncoder().encode(String(a));
+  const right = new TextEncoder().encode(String(b));
+  let diff = left.length ^ right.length;
+  const length = Math.max(left.length, right.length);
+  for (let i = 0; i < length; i++) {
+    diff |= (left[i] || 0) ^ (right[i] || 0);
+  }
+  return diff === 0;
+}
+
 function parseAdminCommand(text) {
   const parts = String(text || "").trim().split(/\s+/);
   const command = (parts[0] || "").toLowerCase().replace(/^\//, "").replace(/^\./, "").split("@")[0];
@@ -69,6 +81,39 @@ async function handleTelegramUpdate(update, env) {
     });
     return;
   }
+
+  if (first === "/admin" || first.startsWith("/admin@")) {
+    await env.VERIFIED_USERS.put("admin_token_pending_" + userId, "1", { expirationTtl: 300 });
+    await telegramApi(env, "sendMessage", {
+      chat_id: chatId,
+      text: "🔐 Для входа в режим администратора отправьте токен следующим сообщением. Запрос действует 5 минут."
+    });
+    return;
+  }
+
+  const pendingToken = await env.VERIFIED_USERS.get("admin_token_pending_" + userId);
+  if (pendingToken) {
+    await env.VERIFIED_USERS.delete("admin_token_pending_" + userId);
+    try {
+      await telegramApi(env, "deleteMessage", { chat_id: chatId, message_id: message.message_id });
+    } catch {}
+    const configuredToken = String(env.ADMIN_TOKEN || "").trim();
+    if (!configuredToken) {
+      await telegramApi(env, "sendMessage", { chat_id: chatId, text: "⚠️ Токен администратора не настроен." });
+      return;
+    }
+    if (!safeEqual(input, configuredToken)) {
+      await telegramApi(env, "sendMessage", { chat_id: chatId, text: "⛔ Неверный токен. Доступ не предоставлен." });
+      return;
+    }
+    await env.VERIFIED_USERS.put("admin_session_" + userId, "1", { expirationTtl: 900 });
+    await telegramApi(env, "sendMessage", {
+      chat_id: chatId,
+      text: "✅ Токен принят. Режим администратора активен 15 минут.\n\nКоманды:\n.verify ID — выдать верификацию\n.unverify ID — снять верификацию\n.premium ID — выдать Qwbzrqgram Premium\n.unpremium ID — снять Qwbzrqgram Premium"
+    });
+    return;
+  }
+
   if (first === "/help" || first.startsWith("/help@")) {
     await telegramApi(env, "sendMessage", {
       chat_id: chatId,
@@ -99,8 +144,9 @@ async function handleTelegramUpdate(update, env) {
   const action = parseAdminCommand(input);
   if (!action) return;
   const adminId = validId(env.ADMIN_TELEGRAM_ID);
-  if (!adminId || userId !== adminId) {
-    await telegramApi(env, "sendMessage", { chat_id: chatId, text: "⛔ Эта команда доступна только главному администратору." });
+  const hasAdminSession = (await env.VERIFIED_USERS.get("admin_session_" + userId)) === "1";
+  if ((!adminId || userId !== adminId) && !hasAdminSession) {
+    await telegramApi(env, "sendMessage", { chat_id: chatId, text: "⛔ Нет доступа. Введите /admin и подтвердите токен." });
     return;
   }
   if (!action.id) {
