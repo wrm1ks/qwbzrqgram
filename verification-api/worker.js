@@ -121,6 +121,42 @@ async function handleTelegramUpdate(update, env) {
     });
     return;
   }
+  if (first === "/status" || first.startsWith("/status@")) {
+    const premiumIds = await env.VERIFIED_USERS.get("premium_users_v1", "json") || [];
+    if (!premiumIds.includes(userId)) {
+      await telegramApi(env, "sendMessage", { chat_id: chatId, text: "💎 Установка статусного эмодзи доступна только пользователям Qwbzrqgram Premium." });
+      return;
+    }
+    const customEmoji = (Array.isArray(message.entities) ? message.entities : [])
+      .find(entity => entity && entity.type === "custom_emoji" && typeof entity.custom_emoji_id === "string");
+    const idKey = "premium_profile_emoji_ids_v1";
+    const altKey = "premium_profile_emoji_alt_v1";
+    const ids = await env.VERIFIED_USERS.get(idKey, "json") || {};
+    const alts = await env.VERIFIED_USERS.get(altKey, "json") || {};
+    if (customEmoji) {
+      const emojiId = customEmoji.custom_emoji_id.trim();
+      if (!/^\\d{1,30}$/.test(emojiId)) {
+        await telegramApi(env, "sendMessage", { chat_id: chatId, text: "⚠️ Не удалось распознать Premium-эмодзи." });
+        return;
+      }
+      const start = Number(customEmoji.offset);
+      const end = start + Number(customEmoji.length);
+      const alt = Number.isInteger(start) && Number.isInteger(end) ? Array.from(input).join("").slice(0, 0) || input.slice(start, end) : "⭐";
+      ids[userId] = emojiId;
+      alts[userId] = alt || "⭐";
+      await env.VERIFIED_USERS.put(idKey, JSON.stringify(ids));
+      await env.VERIFIED_USERS.put(altKey, JSON.stringify(alts));
+      await telegramApi(env, "sendMessage", { chat_id: chatId, text: "✅ Статусный Premium-эмодзи установлен. Он заменит значок Qwbzrqgram Premium в Qwbzrqgram." });
+    } else {
+      delete ids[userId];
+      delete alts[userId];
+      await env.VERIFIED_USERS.put(idKey, JSON.stringify(ids));
+      await env.VERIFIED_USERS.put(altKey, JSON.stringify(alts));
+      await telegramApi(env, "sendMessage", { chat_id: chatId, text: "ℹ️ Статусный эмодзи сброшен. Снова будет отображаться стандартный значок Premium." });
+    }
+    return;
+  }
+
   if (first === "/id" || first.startsWith("/id@")) {
     await telegramApi(env, "sendMessage", { chat_id: chatId, text: "Ваш Telegram ID: " + userId });
     return;
@@ -229,7 +265,9 @@ export default {
     if (request.method === "GET" && url.pathname === "/v1/premium") {
       const ids = await env.VERIFIED_USERS.get("premium_users_v1", "json") || [];
       const profileEmojis = await env.VERIFIED_USERS.get("premium_profile_emojis_v1", "json") || {};
-      return json({ ids, profile_emojis: profileEmojis, updated_at: new Date().toISOString() });
+      const profileEmojiIds = await env.VERIFIED_USERS.get("premium_profile_emoji_ids_v1", "json") || {};
+      const profileEmojiAlt = await env.VERIFIED_USERS.get("premium_profile_emoji_alt_v1", "json") || {};
+      return json({ ids, profile_emojis: profileEmojis, profile_emoji_ids: profileEmojiIds, profile_emoji_alt: profileEmojiAlt, updated_at: new Date().toISOString() });
     }
 
     if (request.method === "POST" && url.pathname === "/v1/admin/premium/emoji") {
