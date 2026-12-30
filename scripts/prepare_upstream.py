@@ -466,13 +466,15 @@ public final class QwbzrqgramAutomation {
         if (message == null || message.messageOwner == null || message.isOutOwner()
                 || !DialogObject.isUserDialog(message.getDialogId())
                 || !QwbzrqgramConfig.autoReplyEnabled()) return;
-        TLRPC.User self = UserConfig.getInstance(account).getCurrentUser();
+        // The current upstream generates user/status classes as TLGen_*,
+        // not the legacy nested TLRPC types. Keep this check schema-agnostic.
+        var self = UserConfig.getInstance(account).getCurrentUser();
         if (self == null || self.status == null) return;
-        TLRPC.UserStatus status = self.status;
-        boolean offline = status instanceof TLRPC.TL_userStatusOffline
-                || status instanceof TLRPC.TL_userStatusRecently
-                || status instanceof TLRPC.TL_userStatusLastWeek
-                || status instanceof TLRPC.TL_userStatusLastMonth;
+        String statusType = self.status.getClass().getSimpleName();
+        boolean offline = statusType.contains("Offline")
+                || statusType.contains("Recently")
+                || statusType.contains("LastWeek")
+                || statusType.contains("LastMonth");
         if (!offline) return;
         long dialogId = message.getDialogId();
         int id = message.getId();
