@@ -1716,7 +1716,7 @@ if "QWBZRQGRAM_SYSTEM_BOT_ROW" not in adapter_data:
     create_replacement = """            case 13: {
                 TextCell cell = new TextCell(mContext);
                 cell.setIsInDialogs();
-                cell.setTextAndIcon("Qwbzrqgram Bot", R.drawable.msg_bot, false);
+                cell.setTextAndIcon("Qwbzrqgram Bot", 0, false);
                 cell.setOnClickListener(v -> {
                     try {
                         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse("tg://resolve?domain=qwbzrqgram_bot"));
@@ -1739,7 +1739,7 @@ if "QWBZRQGRAM_SYSTEM_BOT_ROW" not in adapter_data:
     bind_replacement = """            case 13: {
                 TextCell cell = (TextCell) holder.itemView;
                 cell.setColors(Theme.key_windowBackgroundWhiteBlueText4, Theme.key_windowBackgroundWhiteBlueText4);
-                cell.setTextAndIcon("Qwbzrqgram Bot", R.drawable.msg_bot, dialogsCount != 0);
+                cell.setTextAndIcon("Qwbzrqgram Bot", 0, dialogsCount != 0);
                 cell.setIsInDialogs();
                 cell.setOffsetFromImage(75);
                 break;
