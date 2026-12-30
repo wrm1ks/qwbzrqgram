@@ -1,0 +1,60 @@
+name: Configure Telegram webhook
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  set-webhook:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure webhook
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+          WEBHOOK_URL: https://qwbzrqgram.s6229378.workers.dev/telegram/webhook
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+
+          if [[ -z "$BOT_TOKEN" || -z "$WEBHOOK_SECRET" ]]; then
+            echo "::error::BOT_TOKEN or TELEGRAM_WEBHOOK_SECRET is missing."
+            exit 1
+          fi
+
+          if [[ ! "$WEBHOOK_SECRET" =~ ^[A-Za-z0-9_]{1,256}$ ]]; then
+            echo "::error::TELEGRAM_WEBHOOK_SECRET must contain only A-Z, a-z, 0-9, and underscore (maximum 256 characters). Update it in both GitHub Actions and Cloudflare."
+            exit 1
+          fi
+
+          response="$(curl --silent --show-error --fail             --request POST             "https://api.telegram.org/bot${BOT_TOKEN}/setWebhook"             --data-urlencode "url=${WEBHOOK_URL}"             --data-urlencode "secret_token=${WEBHOOK_SECRET}")"
+
+          if ! printf '%s' "$response" | jq -e '.ok == true' >/dev/null; then
+            echo "::error::Telegram did not accept the webhook configuration."
+            printf '%s' "$response" | jq -r '.description // "Unknown Telegram API error"'
+            exit 1
+          fi
+
+          info="$(curl --silent --show-error --fail             "https://api.telegram.org/bot${BOT_TOKEN}/getWebhookInfo")"
+
+          if ! printf '%s' "$info" | jq -e '.ok == true' >/dev/null; then
+            echo "::error::Webhook was set, but Telegram webhook status could not be read."
+            exit 1
+          fi
+
+          actual_url="$(printf '%s' "$info" | jq -r '.result.url // ""')"
+          pending="$(printf '%s' "$info" | jq -r '.result.pending_update_count // 0')"
+          last_error="$(printf '%s' "$info" | jq -r '.result.last_error_message // "none"')"
+
+          if [[ "$actual_url" != "$WEBHOOK_URL" ]]; then
+            echo "::error::Telegram reports an unexpected webhook URL."
+            exit 1
+          fi
+
+          echo "Telegram webhook configured and verified."
+          echo "Webhook URL: $actual_url"
+          echo "Pending updates: $pending"
+          echo "Last Telegram error: $last_error"
