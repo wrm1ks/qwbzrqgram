@@ -1135,7 +1135,7 @@ send_helper.write_text(send_data, encoding="utf-8")
 
 message_object = root / "TMessagesProj/src/main/java/org/telegram/messenger/MessageObject.java"
 message_data = message_object.read_text(encoding="utf-8")
-message_anchor = "        messageOwner = message;\\n        replyMessageObject = replyToMessage;"
+message_anchor = "        messageOwner = message;\n        replyMessageObject = replyToMessage;"
 if message_data.count(message_anchor) != 1:
     raise SystemExit("Could not safely locate incoming message initialization.")
 message_data = message_data.replace(message_anchor, """        messageOwner = message;
