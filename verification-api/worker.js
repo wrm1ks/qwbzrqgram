@@ -88,9 +88,9 @@ async function handleTelegramUpdate(update, env) {
     const qwbzrqPremium = premiumIds.includes(userId);
     await telegramApi(env, "sendMessage", {
       chat_id: chatId,
-      text: "👤 Ваш профиль Qwbzrqgram\\n\\n" +
-        "🛡 Верификация: " + (verified ? "✅ Есть" : "❌ Нет") + "\\n" +
-        "⭐ Telegram Premium: " + (telegramPremium ? "✅ Активен" : "❌ Неактивен") + "\\n" +
+      text: "👤 Ваш профиль Qwbzrqgram\n\n" +
+        "🛡 Верификация: " + (verified ? "✅ Есть" : "❌ Нет") + "\n" +
+        "⭐ Telegram Premium: " + (telegramPremium ? "✅ Активен" : "❌ Неактивен") + "\n" +
         "💎 Qwbzrqgram Premium: " + (qwbzrqPremium ? "✅ Активен" : "❌ Неактивен")
     });
     return;
