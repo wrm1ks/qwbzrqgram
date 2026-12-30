@@ -1261,7 +1261,29 @@ data = data.replace(dialog_needle, dialog_needle + """
             }""", 1)
 dialog.write_text(data, encoding="utf-8")
 
+# Add shared status and verification decorations to participant rows.
+user_cell = root / "TMessagesProj/src/main/java/org/telegram/ui/Cells/UserCell.java"
+user_cell_data = user_cell.read_text(encoding="utf-8")
+user_cell_marker = "    public CharSequence getName() {"
+if user_cell_data.count(user_cell_marker) != 1:
+    raise SystemExit("Could not locate UserCell name accessor.")
+user_cell_data = user_cell_data.replace(user_cell_marker, """    public void setQwbzrqgramDecorations(long userId) {
+        if (nameTextView != null) {
+            CharSequence decorated = org.telegram.messenger.QwbzrqgramPremium.decorateProfile(userId, nameTextView.getText());
+            decorated = org.telegram.messenger.QwbzrqgramVerification.decorate(userId, decorated, Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            nameTextView.setText(decorated);
+        }
+    }
 
+""" + user_cell_marker, 1)
+user_cell.write_text(user_cell_data, encoding="utf-8")
+
+participants_marker = "                        userCell.setData(user, null, null, 0, position != membersEndRow - 1);"
+if data.count(participants_marker) != 1:
+    raise SystemExit("Could not locate participant row binding.")
+data = data.replace(participants_marker, participants_marker + """
+                        userCell.setQwbzrqgramDecorations(user.id);""", 1)
+profile.write_text(data, encoding="utf-8")
 
 
 # QWBZRQGRAM administrator verification commands.
