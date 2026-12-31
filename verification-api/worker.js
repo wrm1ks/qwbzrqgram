@@ -299,7 +299,14 @@ export default {
       const token = randomHex(32);
       await env.VERIFIED_USERS.put("profile_token_" + token, userId);
       await env.VERIFIED_USERS.put("profile_user_token_" + userId, token);
-      return json({ ok: true, token });
+      const allSettings = await env.VERIFIED_USERS.get("premium_profile_settings_v1", "json") || {};
+      const statusIds = await env.VERIFIED_USERS.get("premium_profile_emoji_ids_v1", "json") || {};
+      return json({
+        ok: true,
+        token,
+        settings: allSettings[userId] || null,
+        status_emoji_id: statusIds[userId] || null
+      });
     }
 
     if (request.method === "POST" && url.pathname === "/v1/profile/settings") {
