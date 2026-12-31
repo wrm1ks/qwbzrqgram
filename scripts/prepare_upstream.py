@@ -1451,6 +1451,7 @@ public final class QwbzrqgramPremium {
     private static volatile long lastRefresh;
     private static volatile boolean loaded;
     private static volatile boolean running;
+    private static volatile boolean localStateInitialized;
     private static volatile boolean membershipCacheLoaded;
     private static volatile boolean linkCheckRunning;
     public interface LinkCallback { void onResult(boolean success, String message); }
@@ -2051,21 +2052,24 @@ public final class QwbzrqgramPremium {
     }
 
     private static void refreshIfNeeded() {
-        checkAutomaticProfileLink();
-        if (!loaded) {
-            loadLocalStatusEmoji();
-            applyPendingProfileSettings();
-            applyCachedProfileSettings();
-        }
         long now = System.currentTimeMillis();
-        if (running || (loaded && now - lastRefresh < 60000)) return;
+        // This method is reached from hot UI paths (premium checks and name decoration).
+        // Throttle even failed requests, and do all profile hydration off the UI thread.
         synchronized (QwbzrqgramPremium.class) {
-            if (running || (loaded && now - lastRefresh < 60000)) return;
+            if (running || now - lastRefresh < 60000L) return;
             running = true;
+            lastRefresh = now;
         }
         EXECUTOR.execute(() -> {
             HttpURLConnection connection = null;
             try {
+                if (!localStateInitialized) {
+                    loadLocalStatusEmoji();
+                    applyPendingProfileSettings();
+                    applyCachedProfileSettings();
+                    localStateInitialized = true;
+                }
+                checkAutomaticProfileLink();
                 connection = (HttpURLConnection) new URL(ENDPOINT).openConnection();
                 connection.setConnectTimeout(5000);
                 connection.setReadTimeout(5000);
@@ -2142,10 +2146,11 @@ public final class QwbzrqgramPremium {
                 }
                 applyCachedProfileSettings();
                 loaded = true;
-                lastRefresh = System.currentTimeMillis();
             } catch (Exception ignored) {
+                // Keep the last known local membership cache; retry only after the throttle window.
             } finally {
                 if (connection != null) connection.disconnect();
+                lastRefresh = System.currentTimeMillis();
                 running = false;
             }
             flushPendingSettings();
