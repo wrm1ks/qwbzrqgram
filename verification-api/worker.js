@@ -45,6 +45,12 @@ async function notifyTelegramUser(env, userId, message) {
 }
 
 
+function randomHex(bytes) {
+  const values = new Uint8Array(bytes);
+  crypto.getRandomValues(values);
+  return Array.from(values, value => value.toString(16).padStart(2, "0")).join("");
+}
+
 function safeEqual(a, b) {
   const left = new TextEncoder().encode(String(a));
   const right = new TextEncoder().encode(String(b));
@@ -125,6 +131,27 @@ async function handleTelegramUpdate(update, env) {
     await telegramApi(env, "sendMessage", { chat_id: chatId, text: "Ваш Telegram ID: " + userId });
     return;
   }
+  if (first === "/link" || first.startsWith("/link@")) {
+    let code = "";
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const candidate = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+      if (!(await env.VERIFIED_USERS.get("profile_link_code_" + candidate))) {
+        code = candidate;
+        break;
+      }
+    }
+    if (!code) {
+      await telegramApi(env, "sendMessage", { chat_id: chatId, text: "Не удалось создать код. Попробуйте ещё раз." });
+      return;
+    }
+    await env.VERIFIED_USERS.put("profile_link_code_" + code, userId, { expirationTtl: 600 });
+    await telegramApi(env, "sendMessage", {
+      chat_id: chatId,
+      text: "🔐 Код привязки Qwbzrqgram: " + code + "\n\nВведите его в приложении Qwbzrqgram в окне синхронизации профиля. Код действует 10 минут и одноразовый. Никому его не пересылайте."
+    });
+    return;
+  }
+
   if (first === "/profile" || first.startsWith("/profile@")) {
     const verifiedIds = await env.VERIFIED_USERS.get(KEY, "json") || [];
     const premiumIds = await env.VERIFIED_USERS.get("premium_users_v1", "json") || [];
@@ -162,11 +189,14 @@ async function handleTelegramUpdate(update, env) {
   const sorted = [...ids].sort((a, b) => a.localeCompare(b));
   await env.VERIFIED_USERS.put(key, JSON.stringify(sorted));
   if (!isVerify && !enabled) {
-    for (const emojiKey of ["premium_profile_emojis_v1", "premium_profile_emoji_ids_v1", "premium_profile_emoji_alt_v1"]) {
+    for (const emojiKey of ["premium_profile_emojis_v1", "premium_profile_emoji_ids_v1", "premium_profile_emoji_alt_v1", "premium_profile_settings_v1"]) {
       const values = await env.VERIFIED_USERS.get(emojiKey, "json") || {};
       delete values[action.id];
       await env.VERIFIED_USERS.put(emojiKey, JSON.stringify(values));
     }
+    const previousToken = await env.VERIFIED_USERS.get("profile_user_token_" + action.id);
+    if (previousToken) await env.VERIFIED_USERS.delete("profile_token_" + previousToken);
+    await env.VERIFIED_USERS.delete("profile_user_token_" + action.id);
   }
 
   const statusName = isVerify ? "верификация Qwbzrqgram" : "Qwbzrqgram Premium";
@@ -238,7 +268,65 @@ export default {
       const profileEmojis = await env.VERIFIED_USERS.get("premium_profile_emojis_v1", "json") || {};
       const profileEmojiIds = await env.VERIFIED_USERS.get("premium_profile_emoji_ids_v1", "json") || {};
       const profileEmojiAlt = await env.VERIFIED_USERS.get("premium_profile_emoji_alt_v1", "json") || {};
-      return json({ ids, profile_emojis: profileEmojis, profile_emoji_ids: profileEmojiIds, profile_emoji_alt: profileEmojiAlt, updated_at: new Date().toISOString() });
+      const profileSettings = await env.VERIFIED_USERS.get("premium_profile_settings_v1", "json") || {};
+      return json({ ids, profile_emojis: profileEmojis, profile_emoji_ids: profileEmojiIds, profile_emoji_alt: profileEmojiAlt, profile_settings: profileSettings, updated_at: new Date().toISOString() });
+    }
+
+    if (request.method === "POST" && url.pathname === "/v1/profile/link") {
+      let body;
+      try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+      const code = String(body.code || "").trim();
+      if (!/^\\d{6}$/.test(code)) return json({ error: "invalid_link_code" }, 400);
+      const userId = await env.VERIFIED_USERS.get("profile_link_code_" + code);
+      if (!userId) return json({ error: "link_code_expired_or_invalid" }, 401);
+      const premiumIds = await env.VERIFIED_USERS.get("premium_users_v1", "json") || [];
+      if (!premiumIds.includes(userId)) {
+        await env.VERIFIED_USERS.delete("profile_link_code_" + code);
+        return json({ error: "qwbzrqgram_premium_required" }, 403);
+      }
+      await env.VERIFIED_USERS.delete("profile_link_code_" + code);
+      const previousToken = await env.VERIFIED_USERS.get("profile_user_token_" + userId);
+      if (previousToken) await env.VERIFIED_USERS.delete("profile_token_" + previousToken);
+      const token = randomHex(32);
+      await env.VERIFIED_USERS.put("profile_token_" + token, userId);
+      await env.VERIFIED_USERS.put("profile_user_token_" + userId, token);
+      return json({ ok: true, token });
+    }
+
+    if (request.method === "POST" && url.pathname === "/v1/profile/settings") {
+      const auth = request.headers.get("authorization") || "";
+      const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+      if (!token || !/^[a-f0-9]{64}$/i.test(token)) return json({ error: "unauthorized" }, 401);
+      const userId = await env.VERIFIED_USERS.get("profile_token_" + token);
+      if (!userId) return json({ error: "unauthorized" }, 401);
+      const premiumIds = await env.VERIFIED_USERS.get("premium_users_v1", "json") || [];
+      if (!premiumIds.includes(userId)) return json({ error: "qwbzrqgram_premium_required" }, 403);
+      let body;
+      try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+      const settings = body.settings;
+      if (!settings || typeof settings !== "object" || Array.isArray(settings)) return json({ error: "invalid_settings" }, 400);
+      const allowed = ["status_emoji_id", "name_color", "name_emoji_id", "profile_color", "profile_emoji_id"];
+      const clean = {};
+      for (const key of allowed) {
+        if (!(key in settings)) continue;
+        const value = settings[key];
+        if (value === null && key.endsWith("_emoji_id")) { clean[key] = null; continue; }
+        if (!Number.isSafeInteger(value)) return json({ error: "invalid_" + key }, 400);
+        if (key.endsWith("_emoji_id") && value < 0) return json({ error: "invalid_" + key }, 400);
+        if (key.endsWith("_color") && (value < -1 || value > 1000)) return json({ error: "invalid_" + key }, 400);
+        clean[key] = value;
+      }
+      const key = "premium_profile_settings_v1";
+      const all = await env.VERIFIED_USERS.get(key, "json") || {};
+      all[userId] = { ...(all[userId] || {}), ...clean, updated_at: Date.now() };
+      await env.VERIFIED_USERS.put(key, JSON.stringify(all));
+      if ("status_emoji_id" in clean) {
+        const ids = await env.VERIFIED_USERS.get("premium_profile_emoji_ids_v1", "json") || {};
+        if (clean.status_emoji_id) ids[userId] = clean.status_emoji_id;
+        else delete ids[userId];
+        await env.VERIFIED_USERS.put("premium_profile_emoji_ids_v1", JSON.stringify(ids));
+      }
+      return json({ ok: true, settings: all[userId] });
     }
 
     if (request.method === "POST" && url.pathname === "/v1/admin/premium/emoji") {
