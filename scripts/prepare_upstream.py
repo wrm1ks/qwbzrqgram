@@ -1397,13 +1397,13 @@ public final class QwbzrqgramPremium {
                 ApplicationLoader.applicationContext.getSharedPreferences(SYNC_PREFS, android.content.Context.MODE_PRIVATE)
                         .edit().putString("token", token).apply();
                 long selfId = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
+                long remoteStatusId = response.optLong("status_emoji_id", 0);
+                if (remoteStatusId > 0) PROFILE_EMOJI_IDS.put(selfId, remoteStatusId);
+                else PROFILE_EMOJI_IDS.remove(selfId);
                 org.json.JSONObject remoteSettings = response.optJSONObject("settings");
                 if (remoteSettings != null) {
                     PROFILE_SETTINGS.put(selfId, remoteSettings);
                     applyProfileSettings(UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser());
-                    long remoteStatusId = response.optLong("status_emoji_id", 0);
-                    if (remoteStatusId > 0) PROFILE_EMOJI_IDS.put(selfId, remoteStatusId);
-                    else PROFILE_EMOJI_IDS.remove(selfId);
                 } else {
                     queueCurrentProfileSettings();
                 }
