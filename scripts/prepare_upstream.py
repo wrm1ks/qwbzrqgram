@@ -1325,7 +1325,7 @@ if dialogs_cell_data.count(dialog_visible_field) != 1:
     raise SystemExit("Could not locate DialogCell visibility state for lazy preview cache.")
 dialogs_cell_data = dialogs_cell_data.replace(
     dialog_visible_field,
-    dialog_visible_field + "\\n    private String qwbzPreviewPreparedText;",
+    dialog_visible_field + "\n    private String qwbzPreviewPreparedText;",
     1
 )
 # Decode and attach custom-emoji spans only when a chat preview is actually drawn.
@@ -1360,7 +1360,7 @@ if chat_message_cell_data.count(chat_cell_field_anchor) != 1:
     raise SystemExit("Could not locate ChatMessageCell state field for visible emoji preparation.")
 chat_message_cell_data = chat_message_cell_data.replace(
     chat_cell_field_anchor,
-    chat_cell_field_anchor + "\\n    private String qwbzEmojiPreparedText;",
+    chat_cell_field_anchor + "\n    private String qwbzEmojiPreparedText;",
     1
 )
 chat_draw_anchor = """    public void drawInternal(Canvas canvas) {
