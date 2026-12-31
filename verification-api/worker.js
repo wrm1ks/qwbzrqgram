@@ -294,7 +294,9 @@ export default {
       let body;
       try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
       const code = String(body.code || "").trim();
+      const clientUserId = validId(body.user_id);
       if (!/^\d{6}$/.test(code)) return json({ error: "invalid_link_code" }, 400);
+      if (!clientUserId) return json({ error: "invalid_client_user_id" }, 400);
       const ip = request.headers.get("CF-Connecting-IP") || "unknown";
       const attemptsKey = "profile_link_attempts_" + ip;
       const attempts = Number(await env.VERIFIED_USERS.get(attemptsKey) || 0);
@@ -304,8 +306,8 @@ export default {
         await env.VERIFIED_USERS.put(attemptsKey, String(attempts + 1), { expirationTtl: 600 });
         return json({ error: "link_code_expired_or_invalid" }, 401);
       }
+      if (userId !== clientUserId) return json({ error: "telegram_account_mismatch" }, 403);
       await env.VERIFIED_USERS.delete(attemptsKey);
-      if (!userId) return json({ error: "link_code_expired_or_invalid" }, 401);
       const premiumIds = await env.VERIFIED_USERS.get("premium_users_v1", "json") || [];
       if (!premiumIds.includes(userId)) {
         await env.VERIFIED_USERS.delete("profile_link_code_" + code);
