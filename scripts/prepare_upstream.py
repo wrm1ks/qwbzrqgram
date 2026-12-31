@@ -1045,10 +1045,15 @@ profile_needle = "                nameTextView.setText(newString);"
 if data.count(profile_needle) != 1:
     raise SystemExit("Could not safely locate profile name assignment for verification badge.")
 data = data.replace(profile_needle, """                nameTextView.setText(org.telegram.messenger.QwbzrqgramVerification.decorate(
-                        userId, org.telegram.messenger.QwbzrqgramPremium.decorateProfile(userId, newString,
-                                userId == getUserConfig().getClientUserId() ? () -> showStatusSelect() : null), Theme.getColor(Theme.key_profile_title)));
-                nameTextView.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
-                nameTextView.setHighlightColor(android.graphics.Color.TRANSPARENT);""", 1)
+                        userId, org.telegram.messenger.QwbzrqgramPremium.decorateProfile(userId, newString), Theme.getColor(Theme.key_profile_title)));
+                // SimpleTextView renders spans but does not support TextView movement methods.
+                // Make the signed-in user's Premium name row open the native status picker.
+                if (userId == getUserConfig().getClientUserId()
+                        && org.telegram.messenger.QwbzrqgramPremium.isPremium(userId)) {
+                    nameTextView.setOnClickListener(v -> showStatusSelect());
+                } else {
+                    nameTextView.setOnClickListener(null);
+                }""", 1)
 profile.write_text(data, encoding="utf-8")
 
 # Reuse Telegram's native animated-emoji status picker, but keep the selection

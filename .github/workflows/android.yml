@@ -6,6 +6,7 @@ on:
       - main
     paths-ignore:
       - ".github/workflows/android.yml"
+      - "scripts/prepare_upstream.py"
   workflow_dispatch:
 
 permissions:
@@ -115,15 +116,29 @@ jobs:
           if [ -z "$SDKMANAGER" ]; then echo "::error::Android sdkmanager not found"; exit 1; fi
           yes | "$SDKMANAGER" --licenses >/dev/null
 
+      - name: Make Android SDK toolchain cache writable
+        run: |
+          sdk_paths=(
+            "$ANDROID_HOME/platforms/android-36"
+            "$ANDROID_HOME/build-tools/36.0.0"
+            "$ANDROID_HOME/cmake/3.22.1"
+            "$ANDROID_HOME/ndk/28.2.13676358"
+          )
+          for path in "${sdk_paths[@]}"; do
+            if [ -e "$path" ]; then
+              sudo chown -R "$(id -u):$(id -g)" "$path"
+            fi
+          done
+
       - name: Cache Android SDK toolchain
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             ${{ env.ANDROID_HOME }}/platforms/android-36
             ${{ env.ANDROID_HOME }}/build-tools/36.0.0
             ${{ env.ANDROID_HOME }}/cmake/3.22.1
-            ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
-          key: android-sdk-${{ runner.os }}-platform36-buildtools36-cmake3.22.1-ndk27.2.12479018
+            ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+          key: android-sdk-v2-${{ runner.os }}-platform36-buildtools36-cmake3.22.1-ndk28.2.13676358
 
       - name: Install missing Android toolchain components
         run: |
@@ -132,7 +147,7 @@ jobs:
           [ -d "$ANDROID_HOME/platforms/android-36" ] || packages+=("platforms;android-36")
           [ -d "$ANDROID_HOME/build-tools/36.0.0" ] || packages+=("build-tools;36.0.0")
           [ -d "$ANDROID_HOME/cmake/3.22.1" ] || packages+=("cmake;3.22.1")
-          [ -d "$ANDROID_HOME/ndk/27.2.12479018" ] || packages+=("ndk;27.2.12479018")
+          [ -d "$ANDROID_HOME/ndk/28.2.13676358" ] || packages+=("ndk;28.2.13676358")
           if [ "${#packages[@]}" -gt 0 ]; then
             "$SDKMANAGER" --install "${packages[@]}"
           else
@@ -151,21 +166,11 @@ jobs:
           fi
           ccache --version
 
-      - name: Restore native build intermediates
-        uses: actions/cache@v4
-        with:
-          path: |
-            upstream/TMessagesProj/.cxx
-            upstream/TMessagesProj_AppStandalone/.cxx
-          key: android-native-arm64-ndk-27.2-${{ steps.upstream.outputs.sha }}
-          restore-keys: |
-            android-native-arm64-ndk-27.2-
-
       - name: Restore C/C++ compiler cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/ccache
-          key: ccache-linux-arm64-${{ steps.upstream.outputs.sha }}
+          key: ccache-linux-arm64-${{ github.run_id }}
           restore-keys: |
             ccache-linux-arm64-
 
@@ -210,6 +215,7 @@ jobs:
           CCACHE_MAXSIZE: 5G
         run: |
           set -euo pipefail
+          export CMAKE_BUILD_PARALLEL_LEVEL="$(nproc)"
           ccache --zero-stats
           chmod +x gradlew
           ./gradlew --build-cache --parallel --stacktrace :TMessagesProj_AppStandalone:assembleAfatStandalone
@@ -218,10 +224,51 @@ jobs:
           cp "$APK" ../QWBZRQGRAM.apk
 
       - name: Show native compiler cache statistics
+        id: compiler_cache_stats
         if: always()
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
-        run: ccache --show-stats || true
+        run: |
+          mkdir -p "$CCACHE_DIR"
+          ccache --show-stats || true
+          cache_size_mb="$(du -sm "$CCACHE_DIR" 2>/dev/null | awk '{print $1}')"
+          cache_size_mb="${cache_size_mb:-0}"
+          echo "size_mb=$cache_size_mb" >> "$GITHUB_OUTPUT"
+          if [ "$cache_size_mb" -ge 10 ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save reusable C/C++ compiler cache
+        if: always() && steps.compiler_cache_stats.outputs.ready == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-linux-arm64-${{ github.run_id }}
+
+      - name: Check Android SDK cache readiness
+        id: android_sdk_cache
+        if: always()
+        run: |
+          for path in "$ANDROID_HOME/platforms/android-36" "$ANDROID_HOME/build-tools/36.0.0" "$ANDROID_HOME/cmake/3.22.1" "$ANDROID_HOME/ndk/28.2.13676358"; do
+            if [ ! -d "$path" ]; then
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Save Android SDK toolchain cache
+        if: always() && steps.android_sdk_cache.outputs.ready == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ env.ANDROID_HOME }}/platforms/android-36
+            ${{ env.ANDROID_HOME }}/build-tools/36.0.0
+            ${{ env.ANDROID_HOME }}/cmake/3.22.1
+            ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+          key: android-sdk-v2-${{ runner.os }}-platform36-buildtools36-cmake3.22.1-ndk28.2.13676358
 
       - name: Remove credentials and private key from distributable source
         env:
