@@ -195,6 +195,15 @@ async function handleTelegramUpdate(update, env) {
       await env.VERIFIED_USERS.put(emojiKey, JSON.stringify(values));
     }
     await env.VERIFIED_USERS.delete("premium_profile_settings_user_" + action.id);
+    const settingPrefix = "premium_profile_setting_" + action.id + "_";
+    let settingCursor;
+    do {
+      const settingPage = await env.VERIFIED_USERS.list(settingCursor
+        ? { prefix: settingPrefix, cursor: settingCursor }
+        : { prefix: settingPrefix });
+      await Promise.all(settingPage.keys.map(entry => env.VERIFIED_USERS.delete(entry.name)));
+      settingCursor = settingPage.list_complete ? undefined : settingPage.cursor;
+    } while (settingCursor);
     await env.VERIFIED_USERS.delete("profile_user_token_" + action.id);
     let tokenCursor;
     do {
@@ -279,14 +288,34 @@ export default {
       const profileEmojiIds = await env.VERIFIED_USERS.get("premium_profile_emoji_ids_v1", "json") || {};
       const profileEmojiAlt = await env.VERIFIED_USERS.get("premium_profile_emoji_alt_v1", "json") || {};
       const profileSettings = await env.VERIFIED_USERS.get("premium_profile_settings_v1", "json") || {};
-      const prefix = "premium_profile_settings_user_";
+      const legacyPrefix = "premium_profile_settings_user_";
       let cursor;
       do {
-        const page = await env.VERIFIED_USERS.list(cursor ? { prefix, cursor } : { prefix });
+        const page = await env.VERIFIED_USERS.list(cursor ? { prefix: legacyPrefix, cursor } : { prefix: legacyPrefix });
         await Promise.all(page.keys.map(async entry => {
-          const userId = entry.name.slice(prefix.length);
+          const userId = entry.name.slice(legacyPrefix.length);
           const settings = await env.VERIFIED_USERS.get(entry.name, "json");
           if (settings && userId) profileSettings[userId] = settings;
+        }));
+        cursor = page.list_complete ? undefined : page.cursor;
+      } while (cursor);
+      const fieldPrefix = "premium_profile_setting_";
+      cursor = undefined;
+      do {
+        const page = await env.VERIFIED_USERS.list(cursor ? { prefix: fieldPrefix, cursor } : { prefix: fieldPrefix });
+        await Promise.all(page.keys.map(async entry => {
+          const suffix = entry.name.slice(fieldPrefix.length);
+          const split = suffix.indexOf("_");
+          if (split <= 0) return;
+          const userId = suffix.slice(0, split);
+          const field = suffix.slice(split + 1);
+          if (!validId(userId)) return;
+          const raw = await env.VERIFIED_USERS.get(entry.name);
+          if (raw === null) return;
+          let value;
+          try { value = JSON.parse(raw); } catch { return; }
+          if (!profileSettings[userId]) profileSettings[userId] = {};
+          profileSettings[userId][field] = value;
         }));
         cursor = page.list_complete ? undefined : page.cursor;
       } while (cursor);
@@ -327,15 +356,23 @@ export default {
       // Keep other linked devices active; every device gets its own revocable token.
       await env.VERIFIED_USERS.put("profile_token_" + token, userId);
       const legacySettings = await env.VERIFIED_USERS.get("premium_profile_settings_v1", "json") || {};
-      const settings = await env.VERIFIED_USERS.get("premium_profile_settings_user_" + userId, "json") || legacySettings[userId] || null;
+      const settings = await env.VERIFIED_USERS.get("premium_profile_settings_user_" + userId, "json") || legacySettings[userId] || {};
+      const settingFields = ["status_emoji_id", "name_color", "name_emoji_id", "name_collectible_id", "name_collectible", "profile_color", "profile_emoji_id"];
+      await Promise.all(settingFields.map(async field => {
+        const raw = await env.VERIFIED_USERS.get("premium_profile_setting_" + userId + "_" + field);
+        if (raw !== null) {
+          try { settings[field] = JSON.parse(raw); } catch {}
+        }
+      }));
+      const hasSettings = Object.keys(settings).length > 0;
       const statusIds = await env.VERIFIED_USERS.get("premium_profile_emoji_ids_v1", "json") || {};
-      const statusId = settings && Object.prototype.hasOwnProperty.call(settings, "status_emoji_id")
+      const statusId = Object.prototype.hasOwnProperty.call(settings, "status_emoji_id")
         ? settings.status_emoji_id : (statusIds[userId] || null);
       return json({
         ok: true,
         token,
         user_id: userId,
-        settings,
+        settings: hasSettings ? settings : null,
         status_emoji_id: statusId || null
       });
     }
@@ -384,11 +421,16 @@ export default {
         if (key.endsWith("_color") && (value < -1 || value > 1000)) return json({ error: "invalid_" + key }, 400);
         clean[key] = value;
       }
-      const key = "premium_profile_settings_user_" + userId;
       const legacy = await env.VERIFIED_USERS.get("premium_profile_settings_v1", "json") || {};
-      const current = await env.VERIFIED_USERS.get(key, "json") || legacy[userId] || {};
-      const updated = { ...current, ...clean, updated_at: Date.now() };
-      await env.VERIFIED_USERS.put(key, JSON.stringify(updated));
+      const current = await env.VERIFIED_USERS.get("premium_profile_settings_user_" + userId, "json") || legacy[userId] || {};
+      const updated = { ...current };
+      for (const [field, value] of Object.entries(clean)) {
+        // Store each field separately so two linked devices can safely update
+        // different parts of one profile without overwriting each other.
+        await env.VERIFIED_USERS.put("premium_profile_setting_" + userId + "_" + field, JSON.stringify(value));
+        updated[field] = value;
+      }
+      updated.updated_at = Date.now();
       return json({ ok: true, settings: updated });
     }
 
