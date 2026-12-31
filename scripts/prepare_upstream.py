@@ -1909,9 +1909,11 @@ public final class QwbzrqgramPremium {
     }
 
     private static void checkAutomaticProfileLink() {
-        if (isLinked() || linkCheckRunning) return;
+        loadMembershipCache();
+        long currentUserId = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
+        if (!MEMBERS.contains(currentUserId) || isLinked() || linkCheckRunning) return;
         synchronized (QwbzrqgramPremium.class) {
-            if (linkCheckRunning || isLinked()) return;
+            if (linkCheckRunning || !MEMBERS.contains(currentUserId) || isLinked()) return;
             linkCheckRunning = true;
         }
         EXECUTOR.execute(() -> {
