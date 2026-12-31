@@ -1420,7 +1420,18 @@ public final class QwbzrqgramPremium {
                 success = true;
                 message = "Аккаунт привязан. Настройки Premium-профиля синхронизируются.";
             } catch (Exception e) {
-                message = "Не удалось привязать аккаунт: " + e.getMessage();
+                String error = e.getMessage() == null ? "" : e.getMessage();
+                if (error.contains("telegram_account_mismatch")) {
+                    message = "Аккаунт Qwbzrqgram и аккаунт, которому бот выдал код, не совпадают.";
+                } else if (error.contains("link_code_expired_or_invalid")) {
+                    message = "Код истёк или уже использован. Запросите новый командой /link.";
+                } else if (error.contains("too_many_link_attempts")) {
+                    message = "Слишком много попыток. Попробуйте позже.";
+                } else if (error.contains("qwbzrqgram_premium_required")) {
+                    message = "Для синхронизации нужен Qwbzrqgram Premium.";
+                } else {
+                    message = "Не удалось привязать аккаунт: " + error;
+                }
             }
             final boolean result = success;
             final String resultMessage = message;
