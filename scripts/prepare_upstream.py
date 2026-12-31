@@ -1343,21 +1343,22 @@ if dialogs_cell_data.count(dialog_draw_anchor) != 1:
     raise SystemExit("Could not safely locate DialogCell visible drawing gate.")
 dialog_draw_patch = dialog_draw_anchor + """        if (message != null && message.messageOwner != null
                 && message.messageOwner.message != null
-                && message.messageOwner.message.indexOf(0x2063) >= 0
                 && (message.messageOwner != qwbzPreviewPreparedMessage
                     || !message.messageOwner.message.equals(qwbzPreviewPreparedText))) {
             final TLRPC.Message qwbzPreparedMessage = message.messageOwner;
             final String qwbzPreparedText = qwbzPreparedMessage.message;
-            org.telegram.messenger.QwbzrqgramChatEmoji.decode(qwbzPreparedMessage);
             qwbzPreviewPreparedMessage = qwbzPreparedMessage;
             qwbzPreviewPreparedText = qwbzPreparedText;
-            // Do not mutate/rebind a DialogCell while its Canvas is being drawn.
-            post(() -> {
-                if (message != null && message.messageOwner == qwbzPreparedMessage
-                        && qwbzPreparedText.equals(qwbzPreparedMessage.message)) {
-                    update(0, false);
-                }
-            });
+            if (qwbzPreparedText.indexOf(0x2063) >= 0) {
+                org.telegram.messenger.QwbzrqgramChatEmoji.decode(qwbzPreparedMessage);
+                // Do not mutate/rebind a DialogCell while its Canvas is being drawn.
+                post(() -> {
+                    if (message != null && message.messageOwner == qwbzPreparedMessage
+                            && qwbzPreparedText.equals(qwbzPreparedMessage.message)) {
+                        update(0, false);
+                    }
+                });
+            }
         }
 """
 dialogs_cell_data = dialogs_cell_data.replace(dialog_draw_anchor, dialog_draw_patch, 1)
@@ -1385,24 +1386,25 @@ if chat_message_cell_data.count(chat_draw_anchor) != 1:
 chat_draw_patch = chat_draw_anchor + """        TLRPC.Message qwbzMessageOwner = currentMessageObject.messageOwner;
         String qwbzMessageText = qwbzMessageOwner != null ? qwbzMessageOwner.message : null;
         if (qwbzMessageOwner != null && qwbzMessageText != null
-                && qwbzMessageText.indexOf(0x2063) >= 0
                 && (qwbzMessageOwner != qwbzEmojiPreparedMessage
                     || !qwbzMessageText.equals(qwbzEmojiPreparedText))
                 && isShown() && getLocalVisibleRect(qwbzEmojiVisibleRect)) {
             final TLRPC.Message qwbzPreparedMessage = qwbzMessageOwner;
             final String qwbzPreparedText = qwbzMessageText;
-            org.telegram.messenger.QwbzrqgramChatEmoji.decode(qwbzPreparedMessage);
             qwbzEmojiPreparedMessage = qwbzPreparedMessage;
             qwbzEmojiPreparedText = qwbzPreparedText;
-            // Rebuild message layout after the current draw pass has completed.
-            post(() -> {
-                if (currentMessageObject != null
-                        && currentMessageObject.messageOwner == qwbzPreparedMessage
-                        && qwbzPreparedText.equals(qwbzPreparedMessage.message)) {
-                    setMessageContent(currentMessageObject, currentMessagesGroup,
-                            pinnedBottom, pinnedTop, firstInChat, lastInChatList);
-                }
-            });
+            if (qwbzPreparedText.indexOf(0x2063) >= 0) {
+                org.telegram.messenger.QwbzrqgramChatEmoji.decode(qwbzPreparedMessage);
+                // Rebuild message layout after the current draw pass has completed.
+                post(() -> {
+                    if (currentMessageObject != null
+                            && currentMessageObject.messageOwner == qwbzPreparedMessage
+                            && qwbzPreparedText.equals(qwbzPreparedMessage.message)) {
+                        setMessageContent(currentMessageObject, currentMessagesGroup,
+                                pinnedBottom, pinnedTop, firstInChat, lastInChatList);
+                    }
+                });
+            }
         }
 """
 chat_message_cell_data = chat_message_cell_data.replace(chat_draw_anchor, chat_draw_patch, 1)
