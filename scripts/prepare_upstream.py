@@ -1252,7 +1252,8 @@ public final class QwbzrqgramChatEmoji {
         }
         synchronized (DECODED_TEXT) { DECODED_TEXT.put(message, text); }
         return changed;
-    }}
+    }
+}
 """, encoding="utf-8")
 
 send_helper = root / "TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java"
@@ -1277,12 +1278,7 @@ message_data = message_object.read_text(encoding="utf-8")
 message_anchor = "        messageOwner = message;"
 if message_data.count(message_anchor) < 1:
     raise SystemExit("Could not safely locate message initialization.")
-# Decode both the primary and lightweight MessageObject constructors, so
-# locally-created previews and regular incoming/outgoing messages behave alike.
-message_data = message_data.replace(
-        message_anchor,
-        message_anchor
-)
+# MessageObject construction stays lightweight; decoding is deferred to visible cells.
 message_object.write_text(message_data, encoding="utf-8")
 
 # DialogCell renders chat-list previews independently from the full chat layout.
