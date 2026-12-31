@@ -1103,7 +1103,7 @@ apply_qwbz = """        if (applying || !isChannel && !getUserConfig().isPremium
                     current,
                     namePage.selectedColor,
                     namePage.selectedEmoji,
-                    namePage.selectedPeerCollectible == null ? 0 : namePage.selectedPeerCollectible.collectible_id,
+                    namePage.selectedPeerCollectible,
                     profilePage.selectedColor,
                     profilePage.selectedEmoji
             );
@@ -1425,9 +1425,9 @@ public final class QwbzrqgramPremium {
         if (self == null) return;
         int nameColor = -1;
         long nameEmoji = 0;
-        long nameCollectible = 0;
+        TLRPC.PeerColor nameCollectible = null;
         if (self.color instanceof TLRPC.TL_peerColorCollectible) {
-            nameCollectible = self.color.collectible_id;
+            nameCollectible = self.color;
         } else if (self.color instanceof TLRPC.TL_peerColor) {
             if ((self.color.flags & 1) != 0) nameColor = self.color.color;
             if ((self.color.flags & 2) != 0) nameEmoji = self.color.background_emoji_id;
@@ -1509,13 +1509,11 @@ public final class QwbzrqgramPremium {
         }
     }
 
-    public static void applyProfileStyle(TLGen_User user, int nameColor, long nameEmoji, long nameCollectible, int profileColor, long profileEmoji) {
+    public static void applyProfileStyle(TLGen_User user, int nameColor, long nameEmoji, TLRPC.PeerColor nameCollectible, int profileColor, long profileEmoji) {
         if (user == null) return;
         user.flags2 |= 256;
-        if (nameCollectible > 0) {
-            TLRPC.TL_peerColorCollectible color = new TLRPC.TL_peerColorCollectible();
-            color.collectible_id = nameCollectible;
-            user.color = color;
+        if (nameCollectible instanceof TLRPC.TL_peerColorCollectible) {
+            user.color = nameCollectible;
         } else {
             TLRPC.TL_peerColor color = new TLRPC.TL_peerColor();
             if (nameColor >= 0) { color.flags |= 1; color.color = nameColor; }
@@ -1531,7 +1529,29 @@ public final class QwbzrqgramPremium {
             org.json.JSONObject update = new org.json.JSONObject();
             update.put("name_color", nameColor);
             update.put("name_emoji_id", nameEmoji > 0 ? nameEmoji : org.json.JSONObject.NULL);
-            update.put("name_collectible_id", nameCollectible);
+            long collectibleId = nameCollectible instanceof TLRPC.TL_peerColorCollectible ? nameCollectible.collectible_id : 0;
+            update.put("name_collectible_id", collectibleId);
+            if (nameCollectible instanceof TLRPC.TL_peerColorCollectible) {
+                TLRPC.TL_peerColorCollectible collectible = (TLRPC.TL_peerColorCollectible) nameCollectible;
+                org.json.JSONObject encoded = new org.json.JSONObject();
+                encoded.put("flags", collectible.flags);
+                encoded.put("collectible_id", collectible.collectible_id);
+                encoded.put("gift_emoji_id", collectible.gift_emoji_id);
+                encoded.put("background_emoji_id", collectible.background_emoji_id);
+                encoded.put("accent_color", collectible.accent_color);
+                org.json.JSONArray colors = new org.json.JSONArray();
+                if (collectible.colors != null) for (Integer color : collectible.colors) colors.put(color);
+                encoded.put("colors", colors);
+                if ((collectible.flags & 1) != 0) encoded.put("dark_accent_color", collectible.dark_accent_color);
+                if ((collectible.flags & 2) != 0) {
+                    org.json.JSONArray darkColors = new org.json.JSONArray();
+                    if (collectible.dark_colors != null) for (Integer color : collectible.dark_colors) darkColors.put(color);
+                    encoded.put("dark_colors", darkColors);
+                }
+                update.put("name_collectible", encoded);
+            } else {
+                update.put("name_collectible", org.json.JSONObject.NULL);
+            }
             update.put("profile_color", profileColor);
             update.put("profile_emoji_id", profileEmoji > 0 ? profileEmoji : org.json.JSONObject.NULL);
             PROFILE_SETTINGS.put(user.id, new org.json.JSONObject(update.toString()));
@@ -1543,12 +1563,25 @@ public final class QwbzrqgramPremium {
         if (user == null) return;
         org.json.JSONObject settings = PROFILE_SETTINGS.get(user.id);
         if (settings == null) return;
-        if (settings.has("name_color") || settings.has("name_emoji_id") || settings.has("name_collectible_id")) {
-            long collectibleId = settings.optLong("name_collectible_id", 0);
+        if (settings.has("name_color") || settings.has("name_emoji_id") || settings.has("name_collectible_id") || settings.has("name_collectible")) {
+            org.json.JSONObject encodedCollectible = settings.optJSONObject("name_collectible");
             user.flags2 |= 256;
-            if (collectibleId > 0) {
+            if (encodedCollectible != null) {
                 TLRPC.TL_peerColorCollectible color = new TLRPC.TL_peerColorCollectible();
-                color.collectible_id = collectibleId;
+                color.flags = encodedCollectible.optInt("flags", 0);
+                color.collectible_id = encodedCollectible.optLong("collectible_id", 0);
+                color.gift_emoji_id = encodedCollectible.optLong("gift_emoji_id", 0);
+                color.background_emoji_id = encodedCollectible.optLong("background_emoji_id", 0);
+                color.accent_color = encodedCollectible.optInt("accent_color", 0);
+                org.json.JSONArray colors = encodedCollectible.optJSONArray("colors");
+                color.colors = new java.util.ArrayList<>();
+                if (colors != null) for (int i = 0; i < colors.length(); i++) color.colors.add(colors.optInt(i));
+                if ((color.flags & 1) != 0) color.dark_accent_color = encodedCollectible.optInt("dark_accent_color", 0);
+                if ((color.flags & 2) != 0) {
+                    color.dark_colors = new java.util.ArrayList<>();
+                    org.json.JSONArray darkColors = encodedCollectible.optJSONArray("dark_colors");
+                    if (darkColors != null) for (int i = 0; i < darkColors.length(); i++) color.dark_colors.add(darkColors.optInt(i));
+                }
                 user.color = color;
             } else {
                 TLRPC.TL_peerColor color = new TLRPC.TL_peerColor();
