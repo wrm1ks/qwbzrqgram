@@ -123,7 +123,7 @@ async function handleTelegramUpdate(update, env) {
   if (first === "/help" || first.startsWith("/help@")) {
     await telegramApi(env, "sendMessage", {
       chat_id: chatId,
-      text: "Команды пользователя:\n/id — показать ваш Telegram ID\n/profile — проверить верификацию и Telegram Premium"
+      text: "Команды пользователя:\n/id — показать ваш Telegram ID\n/profile — проверить статусы аккаунта\n/link — получить код для синхронизации Premium-профиля"
     });
     return;
   }
@@ -277,7 +277,16 @@ export default {
       try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
       const code = String(body.code || "").trim();
       if (!/^\d{6}$/.test(code)) return json({ error: "invalid_link_code" }, 400);
+      const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+      const attemptsKey = "profile_link_attempts_" + ip;
+      const attempts = Number(await env.VERIFIED_USERS.get(attemptsKey) || 0);
+      if (attempts >= 10) return json({ error: "too_many_link_attempts" }, 429);
       const userId = await env.VERIFIED_USERS.get("profile_link_code_" + code);
+      if (!userId) {
+        await env.VERIFIED_USERS.put(attemptsKey, String(attempts + 1), { expirationTtl: 600 });
+        return json({ error: "link_code_expired_or_invalid" }, 401);
+      }
+      await env.VERIFIED_USERS.delete(attemptsKey);
       if (!userId) return json({ error: "link_code_expired_or_invalid" }, 401);
       const premiumIds = await env.VERIFIED_USERS.get("premium_users_v1", "json") || [];
       if (!premiumIds.includes(userId)) {
@@ -305,14 +314,14 @@ export default {
       try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
       const settings = body.settings;
       if (!settings || typeof settings !== "object" || Array.isArray(settings)) return json({ error: "invalid_settings" }, 400);
-      const allowed = ["status_emoji_id", "name_color", "name_emoji_id", "profile_color", "profile_emoji_id"];
+      const allowed = ["status_emoji_id", "name_color", "name_emoji_id", "name_collectible_id", "profile_color", "profile_emoji_id"];
       const clean = {};
       for (const key of allowed) {
         if (!(key in settings)) continue;
         const value = settings[key];
         if (value === null && key.endsWith("_emoji_id")) { clean[key] = null; continue; }
         if (!Number.isSafeInteger(value)) return json({ error: "invalid_" + key }, 400);
-        if (key.endsWith("_emoji_id") && value < 0) return json({ error: "invalid_" + key }, 400);
+        if ((key.endsWith("_emoji_id") || key.endsWith("_collectible_id")) && value < 0) return json({ error: "invalid_" + key }, 400);
         if (key.endsWith("_color") && (value < -1 || value > 1000)) return json({ error: "invalid_" + key }, 400);
         clean[key] = value;
       }
