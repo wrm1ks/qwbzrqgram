@@ -1365,6 +1365,15 @@ public final class QwbzrqgramPremium {
             try {
                 org.json.JSONObject update = new org.json.JSONObject();
                 update.put("status_emoji_id", documentId == null || documentId <= 0 ? org.json.JSONObject.NULL : documentId);
+                org.json.JSONObject current = PROFILE_SETTINGS.get(userId);
+                if (current != null) {
+                    org.json.JSONObject merged = new org.json.JSONObject(current.toString());
+                    java.util.Iterator<String> keys = update.keys();
+                    while (keys.hasNext()) { String key = keys.next(); merged.put(key, update.get(key)); }
+                    PROFILE_SETTINGS.put(userId, merged);
+                } else {
+                    PROFILE_SETTINGS.put(userId, update);
+                }
                 queueProfileSettings(update);
             } catch (Exception ignored) {}
             AndroidUtilities.runOnUIThread(() -> NotificationCenter.getInstance(UserConfig.selectedAccount)
@@ -1387,6 +1396,17 @@ public final class QwbzrqgramPremium {
                 }
                 ApplicationLoader.applicationContext.getSharedPreferences(SYNC_PREFS, android.content.Context.MODE_PRIVATE)
                         .edit().putString("token", token).apply();
+                long selfId = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
+                org.json.JSONObject remoteSettings = response.optJSONObject("settings");
+                if (remoteSettings != null) {
+                    PROFILE_SETTINGS.put(selfId, remoteSettings);
+                    applyProfileSettings(UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser());
+                    long remoteStatusId = response.optLong("status_emoji_id", 0);
+                    if (remoteStatusId > 0) PROFILE_EMOJI_IDS.put(selfId, remoteStatusId);
+                    else PROFILE_EMOJI_IDS.remove(selfId);
+                } else {
+                    queueCurrentProfileSettings();
+                }
                 flushPendingSettings();
                 success = true;
                 message = "Аккаунт привязан. Настройки Premium-профиля синхронизируются.";
@@ -1397,6 +1417,33 @@ public final class QwbzrqgramPremium {
             final String resultMessage = message;
             AndroidUtilities.runOnUIThread(() -> { if (callback != null) callback.onResult(result, resultMessage); });
         });
+    }
+
+    private static void queueCurrentProfileSettings() {
+        TLGen_User self = UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser();
+        if (self == null) return;
+        int nameColor = -1;
+        long nameEmoji = 0;
+        long nameCollectible = 0;
+        if (self.color instanceof TLRPC.TL_peerColorCollectible) {
+            nameCollectible = self.color.collectible_id;
+        } else if (self.color instanceof TLRPC.TL_peerColor) {
+            if ((self.color.flags & 1) != 0) nameColor = self.color.color;
+            if ((self.color.flags & 2) != 0) nameEmoji = self.color.background_emoji_id;
+        }
+        int profileColor = -1;
+        long profileEmoji = 0;
+        if (self.profile_color instanceof TLRPC.TL_peerColor) {
+            if ((self.profile_color.flags & 1) != 0) profileColor = self.profile_color.color;
+            if ((self.profile_color.flags & 2) != 0) profileEmoji = self.profile_color.background_emoji_id;
+        }
+        applyProfileStyle(self, nameColor, nameEmoji, nameCollectible, profileColor, profileEmoji);
+        try {
+            org.json.JSONObject update = new org.json.JSONObject();
+            Long statusId = PROFILE_EMOJI_IDS.get(self.id);
+            update.put("status_emoji_id", statusId == null ? org.json.JSONObject.NULL : statusId);
+            queueProfileSettings(update);
+        } catch (Exception ignored) {}
     }
 
     private static void queueProfileSettings(org.json.JSONObject update) {
@@ -1486,6 +1533,7 @@ public final class QwbzrqgramPremium {
             update.put("name_collectible_id", nameCollectible);
             update.put("profile_color", profileColor);
             update.put("profile_emoji_id", profileEmoji > 0 ? profileEmoji : org.json.JSONObject.NULL);
+            PROFILE_SETTINGS.put(user.id, new org.json.JSONObject(update.toString()));
             queueProfileSettings(update);
         } catch (Exception ignored) {}
     }
