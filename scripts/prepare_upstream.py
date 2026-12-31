@@ -1248,13 +1248,14 @@ send_helper.write_text(send_data, encoding="utf-8")
 message_object = root / "TMessagesProj/src/main/java/org/telegram/messenger/MessageObject.java"
 message_data = message_object.read_text(encoding="utf-8")
 message_anchor = "        messageOwner = message;"
-message_anchor_pos = message_data.rfind(message_anchor)
-if message_anchor_pos < 0:
-    raise SystemExit("Could not safely locate incoming message initialization.")
-message_insert_pos = message_anchor_pos + len(message_anchor)
-message_data = (message_data[:message_insert_pos]
-        + "\n        QwbzrqgramChatEmoji.decode(messageOwner);"
-        + message_data[message_insert_pos:])
+if message_data.count(message_anchor) < 1:
+    raise SystemExit("Could not safely locate message initialization.")
+# Decode both the primary and lightweight MessageObject constructors, so
+# locally-created previews and regular incoming/outgoing messages behave alike.
+message_data = message_data.replace(
+        message_anchor,
+        message_anchor + "\n        QwbzrqgramChatEmoji.decode(messageOwner);"
+)
 message_object.write_text(message_data, encoding="utf-8")
 
 
