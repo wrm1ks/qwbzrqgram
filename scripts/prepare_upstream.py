@@ -247,7 +247,12 @@ settings_page.write_text("""package org.telegram.ui;
 import android.content.Context;
 import android.view.Gravity;
 import android.view.View;
+import android.view.inputmethod.InputType;
+import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.TextView;
+import android.widget.Toast;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
@@ -295,6 +300,42 @@ public class QwbzrqgramSettingsActivity extends BaseFragment {
         });
         content.addView(hideChannelAds, LayoutHelper.createFrame(
                 LayoutHelper.MATCH_PARENT, 50, Gravity.TOP
+        ));
+
+        TextView syncInfo = new TextView(context);
+        syncInfo.setText(QwbzrqgramPremium.isLinked()
+                ? "Синхронизация Premium-профиля подключена. Эмодзи-статус, цвета имени и оформление профиля доступны другим пользователям Qwbzrqgram."
+                : "Для синхронизации Premium-статуса, цветов имени и оформления профиля напишите боту @Qwbzrqgram_official_bot команду /link, затем введите полученный код.");
+        syncInfo.setTextSize(14);
+        syncInfo.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        syncInfo.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(12), AndroidUtilities.dp(16), AndroidUtilities.dp(8));
+        content.addView(syncInfo, LayoutHelper.createFrame(
+                LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP, 0, 60, 0, 0
+        ));
+
+        EditText linkCode = new EditText(context);
+        linkCode.setSingleLine(true);
+        linkCode.setInputType(InputType.TYPE_CLASS_NUMBER);
+        linkCode.setHint("Код привязки из бота");
+        content.addView(linkCode, LayoutHelper.createFrame(
+                LayoutHelper.MATCH_PARENT, 50, Gravity.TOP, 16, 150, 16, 0
+        ));
+
+        Button linkButton = new Button(context);
+        linkButton.setText(QwbzrqgramPremium.isLinked() ? "Обновить привязку" : "Привязать аккаунт");
+        linkButton.setOnClickListener(v -> {
+            String code = linkCode.getText() == null ? "" : linkCode.getText().toString();
+            QwbzrqgramPremium.linkProfile(code, (success, message) -> {
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show();
+                if (success) {
+                    syncInfo.setText("Синхронизация Premium-профиля подключена.");
+                    linkButton.setText("Аккаунт привязан");
+                    linkCode.setText("");
+                }
+            });
+        });
+        content.addView(linkButton, LayoutHelper.createFrame(
+                LayoutHelper.MATCH_PARENT, 52, Gravity.TOP, 16, 210, 16, 0
         ));
 
         fragmentView = content;
@@ -1021,6 +1062,64 @@ profile.write_text(data, encoding="utf-8")
 
 
 
+
+# Hydrate QWBZRQGRAM Premium peer colors when Telegram loads or updates a user.
+messages_controller = root / "TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java"
+data = messages_controller.read_text(encoding="utf-8")
+put_user_anchor = """        if (user == null) {
+            return false;
+        }
+        fromCache = fromCache && user.id / 1000 != 333 && user.id != 777000;"""
+if data.count(put_user_anchor) != 1:
+    raise SystemExit("Could not safely locate MessagesController.putUser() for QWBZRQGRAM profile hydration.")
+data = data.replace(put_user_anchor, """        if (user == null) {
+            return false;
+        }
+        QwbzrqgramPremium.applyProfileSettings(user);
+        fromCache = fromCache && user.id / 1000 != 333 && user.id != 777000;""", 1)
+messages_controller.write_text(data, encoding="utf-8")
+
+# Route QWBZRQGRAM-only Premium profile decoration to its own backend. Telegram
+# Premium accounts continue using Telegram's original account.updateColor RPC.
+peer_color = root / "TMessagesProj/src/main/java/org/telegram/ui/PeerColorActivity.java"
+data = peer_color.read_text(encoding="utf-8")
+apply_guard = """        if (applying || !isChannel && !getUserConfig().isPremium()) {
+            return;
+        }
+
+        if (isChannel) {"""
+if data.count(apply_guard) != 1:
+    raise SystemExit("Could not safely locate PeerColorActivity.apply() for QWBZRQGRAM profile sync.")
+apply_qwbz = """        if (applying || !isChannel && !getUserConfig().isPremium()) {
+            return;
+        }
+
+        if (!isChannel && !getUserConfig().getCurrentUser().premium
+                && QwbzrqgramPremium.isPremium(getUserConfig().getClientUserId())) {
+            TLGen_User current = getUserConfig().getCurrentUser();
+            QwbzrqgramPremium.applyProfileStyle(
+                    current,
+                    namePage.selectedColor,
+                    namePage.selectedEmoji,
+                    namePage.selectedPeerCollectible == null ? 0 : namePage.selectedPeerCollectible.collectible_id,
+                    profilePage.selectedColor,
+                    profilePage.selectedEmoji
+            );
+            getMessagesController().putUser(current, false, true);
+            getUserConfig().saveConfig(true);
+            applyingName = true;
+            applyingProfile = true;
+            applying = true;
+            getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_ALL);
+            finishFragment();
+            showBulletin();
+            return;
+        }
+
+        if (isChannel) {"""
+data = data.replace(apply_guard, apply_qwbz, 1)
+peer_color.write_text(data, encoding="utf-8")
+
 # Carry QWBZRQGRAM custom-emoji document IDs inside invisible message metadata.
 # Non-QWBZRQGRAM Telegram clients retain and display the plain fallback emoji.
 chat_emoji_java = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramChatEmoji.java"
@@ -1160,6 +1259,7 @@ message_object.write_text(message_data, encoding="utf-8")
 premium_java = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramPremium.java"
 premium_java.write_text("""package org.telegram.messenger;
 
+import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -1175,23 +1275,31 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import org.telegram.tgnet.TLRPC;
 
 public final class QwbzrqgramPremium {
     private static final String ENDPOINT = "https://qwbzrqgram.s6229378.workers.dev/v1/premium";
+    private static final String LINK_ENDPOINT = "https://qwbzrqgram.s6229378.workers.dev/v1/profile/link";
+    private static final String SETTINGS_ENDPOINT = "https://qwbzrqgram.s6229378.workers.dev/v1/profile/settings";
     private static final Set<Long> MEMBERS = Collections.synchronizedSet(new HashSet<>());
-    private static final java.util.concurrent.ConcurrentHashMap<Long, String> PROFILE_EMOJIS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.concurrent.ConcurrentHashMap<Long, Long> PROFILE_EMOJI_IDS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<Long, org.json.JSONObject> PROFILE_SETTINGS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final String SYNC_PREFS = "qwbzrqgram_profile_sync";
     private static volatile long lastRefresh;
     private static volatile boolean loaded;
     private static volatile boolean running;
+    public interface LinkCallback { void onResult(boolean success, String message); }
     private QwbzrqgramPremium() {}
 
     public static boolean isPremium(long userId) {
         refreshIfNeeded();
         return MEMBERS.contains(userId);
+    }
+
+    public static boolean isLinked() {
+        return !ApplicationLoader.applicationContext.getSharedPreferences(SYNC_PREFS, android.content.Context.MODE_PRIVATE)
+                .getString("token", "").isEmpty();
     }
 
     public static CharSequence decorate(long userId, CharSequence name) {
@@ -1215,18 +1323,12 @@ public final class QwbzrqgramPremium {
 
     public static CharSequence decorateProfile(long userId, CharSequence name, Runnable onBadgeClick) {
         if (name == null || !isPremium(userId)) return name;
-        CharSequence decorated = decorate(userId, name);
-        if (onBadgeClick == null || !(decorated instanceof SpannableStringBuilder)) return decorated;
-        SpannableStringBuilder result = (SpannableStringBuilder) decorated;
-        int start = result.length() - 1;
-        if (start >= 0) {
+        SpannableStringBuilder result = new SpannableStringBuilder(decorate(userId, name));
+        if (onBadgeClick != null && result.length() > 0) {
+            int start = result.length() - 1;
             result.setSpan(new android.text.style.ClickableSpan() {
-                @Override public void onClick(android.view.View widget) {
-                    onBadgeClick.run();
-                }
-                @Override public void updateDrawState(android.text.TextPaint ds) {
-                    ds.setUnderlineText(false);
-                }
+                @Override public void onClick(android.view.View widget) { onBadgeClick.run(); }
+                @Override public void updateDrawState(android.text.TextPaint ds) { ds.setUnderlineText(false); }
             }, start, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return result;
@@ -1235,16 +1337,193 @@ public final class QwbzrqgramPremium {
     public static void setStatusEmoji(long userId, Long documentId) {
         if (documentId == null || documentId <= 0) PROFILE_EMOJI_IDS.remove(userId);
         else PROFILE_EMOJI_IDS.put(userId, documentId);
-        android.content.SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences("qwbzrqgram_status_emojis", android.content.Context.MODE_PRIVATE);
-        if (documentId == null || documentId <= 0) prefs.edit().remove(String.valueOf(userId)).apply();
-        else prefs.edit().putLong(String.valueOf(userId), documentId).apply();
+        SharedPreferences local = ApplicationLoader.applicationContext.getSharedPreferences("qwbzrqgram_status_emojis", android.content.Context.MODE_PRIVATE);
+        if (documentId == null || documentId <= 0) local.edit().remove(String.valueOf(userId)).apply();
+        else local.edit().putLong(String.valueOf(userId), documentId).apply();
+        if (userId == UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId()) {
+            try {
+                org.json.JSONObject update = new org.json.JSONObject();
+                update.put("status_emoji_id", documentId == null || documentId <= 0 ? org.json.JSONObject.NULL : documentId);
+                queueProfileSettings(update);
+            } catch (Exception ignored) {}
+            AndroidUtilities.runOnUIThread(() -> NotificationCenter.getInstance(UserConfig.selectedAccount)
+                    .postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_ALL));
+        }
+    }
+
+    public static void linkProfile(String code, LinkCallback callback) {
+        final String normalized = code == null ? "" : code.trim();
+        EXECUTOR.execute(() -> {
+            boolean success = false;
+            String message;
+            try {
+                org.json.JSONObject body = new org.json.JSONObject();
+                body.put("code", normalized);
+                org.json.JSONObject response = postJson(LINK_ENDPOINT, body, null);
+                String token = response.optString("token", "");
+                if (!response.optBoolean("ok") || !token.matches("[a-fA-F0-9]{64}")) {
+                    throw new IllegalStateException(response.optString("error", "invalid_link_response"));
+                }
+                ApplicationLoader.applicationContext.getSharedPreferences(SYNC_PREFS, android.content.Context.MODE_PRIVATE)
+                        .edit().putString("token", token).apply();
+                flushPendingSettings();
+                success = true;
+                message = "Аккаунт привязан. Настройки Premium-профиля синхронизируются.";
+            } catch (Exception e) {
+                message = "Не удалось привязать аккаунт: " + e.getMessage();
+            }
+            final boolean result = success;
+            final String resultMessage = message;
+            AndroidUtilities.runOnUIThread(() -> { if (callback != null) callback.onResult(result, resultMessage); });
+        });
+    }
+
+    private static void queueProfileSettings(org.json.JSONObject update) {
+        SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences(SYNC_PREFS, android.content.Context.MODE_PRIVATE);
+        synchronized (QwbzrqgramPremium.class) {
+            org.json.JSONObject merged;
+            try { merged = new org.json.JSONObject(prefs.getString("pending_settings", "{}")); }
+            catch (Exception e) { merged = new org.json.JSONObject(); }
+            java.util.Iterator<String> keys = update.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                try { merged.put(key, update.get(key)); } catch (Exception ignored) {}
+            }
+            prefs.edit().putString("pending_settings", merged.toString()).apply();
+        }
+        EXECUTOR.execute(QwbzrqgramPremium::flushPendingSettings);
+    }
+
+    private static void flushPendingSettings() {
+        SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences(SYNC_PREFS, android.content.Context.MODE_PRIVATE);
+        String token = prefs.getString("token", "");
+        String snapshot = prefs.getString("pending_settings", "{}");
+        if (token.isEmpty() || snapshot.equals("{}")) return;
+        try {
+            org.json.JSONObject body = new org.json.JSONObject();
+            body.put("settings", new org.json.JSONObject(snapshot));
+            postJson(SETTINGS_ENDPOINT, body, token);
+            synchronized (QwbzrqgramPremium.class) {
+                if (snapshot.equals(prefs.getString("pending_settings", "{}"))) prefs.edit().remove("pending_settings").apply();
+            }
+        } catch (Exception ignored) {
+            // Keep pending settings; they are retried at the next refresh or change.
+        }
+    }
+
+    private static org.json.JSONObject postJson(String endpoint, org.json.JSONObject body, String token) throws Exception {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(endpoint).openConnection();
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(10000);
+            connection.setRequestMethod("POST");
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            if (token != null && !token.isEmpty()) connection.setRequestProperty("Authorization", "Bearer " + token);
+            byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+            try (java.io.OutputStream output = connection.getOutputStream()) { output.write(bytes); }
+            int status = connection.getResponseCode();
+            java.io.InputStream stream = status >= 200 && status < 300 ? connection.getInputStream() : connection.getErrorStream();
+            StringBuilder responseBody = new StringBuilder();
+            if (stream != null) {
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) responseBody.append(line);
+                }
+            }
+            org.json.JSONObject response = responseBody.length() == 0 ? new org.json.JSONObject() : new org.json.JSONObject(responseBody.toString());
+            if (status < 200 || status >= 300) throw new IllegalStateException(response.optString("error", "HTTP " + status));
+            return response;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    public static void applyProfileStyle(TLGen_User user, int nameColor, long nameEmoji, long nameCollectible, int profileColor, long profileEmoji) {
+        if (user == null) return;
+        user.flags2 |= 256;
+        if (nameCollectible > 0) {
+            TLRPC.TL_peerColorCollectible color = new TLRPC.TL_peerColorCollectible();
+            color.collectible_id = nameCollectible;
+            user.color = color;
+        } else {
+            TLRPC.TL_peerColor color = new TLRPC.TL_peerColor();
+            if (nameColor >= 0) { color.flags |= 1; color.color = nameColor; }
+            if (nameEmoji > 0) { color.flags |= 2; color.background_emoji_id = nameEmoji; }
+            user.color = color;
+        }
+        user.flags2 |= 512;
+        TLRPC.TL_peerColor profile = new TLRPC.TL_peerColor();
+        if (profileColor >= 0) { profile.flags |= 1; profile.color = profileColor; }
+        if (profileEmoji > 0) { profile.flags |= 2; profile.background_emoji_id = profileEmoji; }
+        user.profile_color = profile;
+        try {
+            org.json.JSONObject update = new org.json.JSONObject();
+            update.put("name_color", nameColor);
+            update.put("name_emoji_id", nameEmoji > 0 ? nameEmoji : org.json.JSONObject.NULL);
+            update.put("name_collectible_id", nameCollectible);
+            update.put("profile_color", profileColor);
+            update.put("profile_emoji_id", profileEmoji > 0 ? profileEmoji : org.json.JSONObject.NULL);
+            queueProfileSettings(update);
+        } catch (Exception ignored) {}
+    }
+
+    public static void applyProfileSettings(TLGen_User user) {
+        if (user == null) return;
+        org.json.JSONObject settings = PROFILE_SETTINGS.get(user.id);
+        if (settings == null) return;
+        if (settings.has("name_color") || settings.has("name_emoji_id") || settings.has("name_collectible_id")) {
+            long collectibleId = settings.optLong("name_collectible_id", 0);
+            user.flags2 |= 256;
+            if (collectibleId > 0) {
+                TLRPC.TL_peerColorCollectible color = new TLRPC.TL_peerColorCollectible();
+                color.collectible_id = collectibleId;
+                user.color = color;
+            } else {
+                TLRPC.TL_peerColor color = new TLRPC.TL_peerColor();
+                int value = settings.optInt("name_color", -1);
+                if (value >= 0) { color.flags |= 1; color.color = value; }
+                long emoji = settings.optLong("name_emoji_id", 0);
+                if (emoji > 0) { color.flags |= 2; color.background_emoji_id = emoji; }
+                user.color = color;
+            }
+        }
+        if (settings.has("profile_color") || settings.has("profile_emoji_id")) {
+            user.flags2 |= 512;
+            TLRPC.TL_peerColor profile = new TLRPC.TL_peerColor();
+            int value = settings.optInt("profile_color", -1);
+            if (value >= 0) { profile.flags |= 1; profile.color = value; }
+            long emoji = settings.optLong("profile_emoji_id", 0);
+            if (emoji > 0) { profile.flags |= 2; profile.background_emoji_id = emoji; }
+            user.profile_color = profile;
+        }
     }
 
     private static void loadLocalStatusEmoji() {
-        android.content.SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences("qwbzrqgram_status_emojis", android.content.Context.MODE_PRIVATE);
-        for (String key : prefs.getAll().keySet()) {
-            try { PROFILE_EMOJI_IDS.put(Long.parseLong(key), prefs.getLong(key, 0)); } catch (Exception ignored) {}
+        SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences("qwbzrqgram_status_emojis", android.content.Context.MODE_PRIVATE);
+        long selfId = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
+        String key = String.valueOf(selfId);
+        if (prefs.contains(key) && !PROFILE_EMOJI_IDS.containsKey(selfId)) {
+            long id = prefs.getLong(key, 0);
+            if (id > 0) PROFILE_EMOJI_IDS.put(selfId, id);
         }
+    }
+
+    private static void applyCachedProfileSettings() {
+        AndroidUtilities.runOnUIThread(() -> {
+            try {
+                int account = UserConfig.selectedAccount;
+                MessagesController controller = MessagesController.getInstance(account);
+                for (java.util.Map.Entry<Long, org.json.JSONObject> entry : PROFILE_SETTINGS.entrySet()) {
+                    TLGen_User user = controller.getUser(entry.getKey());
+                    if (user != null) applyProfileSettings(user);
+                }
+                TLGen_User self = UserConfig.getInstance(account).getCurrentUser();
+                if (self != null) applyProfileSettings(self);
+                NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_ALL);
+            } catch (Exception ignored) {}
+        });
     }
 
     private static void refreshIfNeeded() {
@@ -1267,34 +1546,33 @@ public final class QwbzrqgramPremium {
                     while ((line = reader.readLine()) != null) body.append(line);
                 }
                 org.json.JSONObject response = new org.json.JSONObject(body.toString());
-                org.json.JSONArray ids = response.optJSONArray("ids");
                 Set<Long> updated = new HashSet<>();
+                org.json.JSONArray ids = response.optJSONArray("ids");
                 if (ids != null) for (int i = 0; i < ids.length(); i++) {
                     try { updated.add(Long.parseLong(ids.getString(i))); } catch (Exception ignored) {}
                 }
                 MEMBERS.clear();
                 MEMBERS.addAll(updated);
                 PROFILE_EMOJI_IDS.clear();
-                org.json.JSONObject profileEmojiIds = response.optJSONObject("profile_emoji_ids");
-                if (profileEmojiIds != null) {
-                    java.util.Iterator<String> keys = profileEmojiIds.keys();
+                org.json.JSONObject emojiIds = response.optJSONObject("profile_emoji_ids");
+                if (emojiIds != null) {
+                    java.util.Iterator<String> keys = emojiIds.keys();
                     while (keys.hasNext()) {
                         String key = keys.next();
-                        try { PROFILE_EMOJI_IDS.put(Long.parseLong(key), profileEmojiIds.getLong(key)); }
-                        catch (Exception ignored) {}
+                        try { PROFILE_EMOJI_IDS.put(Long.parseLong(key), emojiIds.getLong(key)); } catch (Exception ignored) {}
                     }
                 }
-                PROFILE_EMOJIS.clear();
-                org.json.JSONObject profileEmojis = response.optJSONObject("profile_emojis");
-                if (profileEmojis != null) {
-                    java.util.Iterator<String> keys = profileEmojis.keys();
+                PROFILE_SETTINGS.clear();
+                org.json.JSONObject settings = response.optJSONObject("profile_settings");
+                if (settings != null) {
+                    java.util.Iterator<String> keys = settings.keys();
                     while (keys.hasNext()) {
                         String key = keys.next();
-                        try { PROFILE_EMOJIS.put(Long.parseLong(key), profileEmojis.optString(key, "")); }
-                        catch (Exception ignored) {}
+                        try { PROFILE_SETTINGS.put(Long.parseLong(key), settings.getJSONObject(key)); } catch (Exception ignored) {}
                     }
                 }
                 loadLocalStatusEmoji();
+                applyCachedProfileSettings();
                 loaded = true;
                 lastRefresh = System.currentTimeMillis();
             } catch (Exception ignored) {
@@ -1302,6 +1580,7 @@ public final class QwbzrqgramPremium {
                 if (connection != null) connection.disconnect();
                 running = false;
             }
+            flushPendingSettings();
         });
     }
 
