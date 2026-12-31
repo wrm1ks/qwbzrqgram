@@ -1768,6 +1768,7 @@ public final class QwbzrqgramPremium {
     private static void loadLocalStatusEmoji() {
         SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences("qwbzrqgram_status_emojis", android.content.Context.MODE_PRIVATE);
         long selfId = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
+        if (!MEMBERS.contains(selfId)) return;
         String key = String.valueOf(selfId);
         if (prefs.contains(key) && !PROFILE_EMOJI_IDS.containsKey(selfId)) {
             long id = prefs.getLong(key, 0);
@@ -1824,6 +1825,16 @@ public final class QwbzrqgramPremium {
                 }
                 MEMBERS.clear();
                 MEMBERS.addAll(updated);
+                long selfId = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
+                if (!updated.contains(selfId)) {
+                    PROFILE_EMOJI_IDS.remove(selfId);
+                    ApplicationLoader.applicationContext.getSharedPreferences("qwbzrqgram_status_emojis", android.content.Context.MODE_PRIVATE)
+                            .edit().remove(String.valueOf(selfId)).apply();
+                    SharedPreferences syncPrefs = ApplicationLoader.applicationContext.getSharedPreferences(SYNC_PREFS, android.content.Context.MODE_PRIVATE);
+                    if (String.valueOf(selfId).equals(syncPrefs.getString("token_user_id", ""))) {
+                        syncPrefs.edit().remove("token").remove("token_user_id").remove("pending_settings").apply();
+                    }
+                }
                 org.json.JSONArray savedMembers = new org.json.JSONArray();
                 for (Long id : updated) savedMembers.put(String.valueOf(id));
                 ApplicationLoader.applicationContext.getSharedPreferences(SYNC_PREFS, android.content.Context.MODE_PRIVATE)
