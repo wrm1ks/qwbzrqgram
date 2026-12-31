@@ -446,15 +446,25 @@ export default {
         clean[key] = value;
       }
       const legacy = await env.VERIFIED_USERS.get("premium_profile_settings_v1", "json") || {};
-      const current = await env.VERIFIED_USERS.get("premium_profile_settings_user_" + userId, "json") || legacy[userId] || {};
+      const legacyUserKey = "premium_profile_settings_user_" + userId;
+      const current = await env.VERIFIED_USERS.get(legacyUserKey, "json") || legacy[userId] || {};
+      // Rehydrate field-level values before applying this update. Field-level
+      // keys are authoritative, allowing multiple linked devices to update
+      // separate settings without losing one another's changes.
+      await Promise.all(allowed.map(async field => {
+        const raw = await env.VERIFIED_USERS.get("premium_profile_setting_" + userId + "_" + field);
+        if (raw === null) return;
+        try { current[field] = JSON.parse(raw); } catch {}
+      }));
       const updated = { ...current };
       for (const [field, value] of Object.entries(clean)) {
-        // Store each field separately so two linked devices can safely update
-        // different parts of one profile without overwriting each other.
         await env.VERIFIED_USERS.put("premium_profile_setting_" + userId + "_" + field, JSON.stringify(value));
         updated[field] = value;
       }
       updated.updated_at = Date.now();
+      // Retain a combined snapshot for older clients; new clients merge the
+      // field-level keys on read so concurrent device updates remain intact.
+      await env.VERIFIED_USERS.put(legacyUserKey, JSON.stringify(updated));
       return json({ ok: true, settings: updated });
     }
 
