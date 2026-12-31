@@ -1858,7 +1858,14 @@ public final class QwbzrqgramPremium {
                         try { PROFILE_SETTINGS.put(Long.parseLong(key), settings.getJSONObject(key)); } catch (Exception ignored) {}
                     }
                 }
-                loadLocalStatusEmoji();
+                long selfIdForEmoji = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
+                SharedPreferences statusPrefs = ApplicationLoader.applicationContext.getSharedPreferences("qwbzrqgram_status_emojis", android.content.Context.MODE_PRIVATE);
+                Long serverStatusId = PROFILE_EMOJI_IDS.get(selfIdForEmoji);
+                if (serverStatusId != null && serverStatusId > 0) {
+                    statusPrefs.edit().putLong(String.valueOf(selfIdForEmoji), serverStatusId).apply();
+                } else {
+                    statusPrefs.edit().remove(String.valueOf(selfIdForEmoji)).apply();
+                }
                 applyCachedProfileSettings();
                 loaded = true;
                 lastRefresh = System.currentTimeMillis();
