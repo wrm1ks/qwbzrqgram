@@ -1380,10 +1380,14 @@ public final class QwbzrqgramPremium {
 
     private static void captureOriginalProfileStyle(TLGen_User user) {
         if (user == null) return;
-        ORIGINAL_PROFILE_STYLES.putIfAbsent(user.id, new ProfileSnapshot(user));
         SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences(ORIGINAL_STYLE_PREFS, android.content.Context.MODE_PRIVATE);
         String key = String.valueOf(user.id);
-        if (prefs.contains(key)) return;
+        if (prefs.contains(key)) {
+            ProfileSnapshot saved = loadOriginalProfileStyle(user.id);
+            if (saved != null) ORIGINAL_PROFILE_STYLES.putIfAbsent(user.id, saved);
+            return;
+        }
+        ORIGINAL_PROFILE_STYLES.putIfAbsent(user.id, new ProfileSnapshot(user));
         try {
             org.json.JSONObject snapshot = new org.json.JSONObject();
             org.json.JSONObject name = encodePeerColor(user.color);
