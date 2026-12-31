@@ -1372,7 +1372,7 @@ if chat_message_cell_data.count(chat_cell_field_anchor) != 1:
     raise SystemExit("Could not locate ChatMessageCell state field for visible emoji preparation.")
 chat_message_cell_data = chat_message_cell_data.replace(
     chat_cell_field_anchor,
-    chat_cell_field_anchor + "\n    private TLRPC.Message qwbzEmojiPreparedMessage;\n    private String qwbzEmojiPreparedText;",
+    chat_cell_field_anchor + "\n    private final android.graphics.Rect qwbzEmojiVisibleRect = new android.graphics.Rect();\n    private TLRPC.Message qwbzEmojiPreparedMessage;\n    private String qwbzEmojiPreparedText;",
     1
 )
 chat_draw_anchor = """    public void drawInternal(Canvas canvas) {
@@ -1382,14 +1382,13 @@ chat_draw_anchor = """    public void drawInternal(Canvas canvas) {
 """
 if chat_message_cell_data.count(chat_draw_anchor) != 1:
     raise SystemExit("Could not safely locate ChatMessageCell.drawInternal() visibility gate.")
-chat_draw_patch = chat_draw_anchor + """        android.graphics.Rect qwbzVisibleRect = new android.graphics.Rect();
-        TLRPC.Message qwbzMessageOwner = currentMessageObject.messageOwner;
+chat_draw_patch = chat_draw_anchor + """        TLRPC.Message qwbzMessageOwner = currentMessageObject.messageOwner;
         String qwbzMessageText = qwbzMessageOwner != null ? qwbzMessageOwner.message : null;
-        if (isShown() && getLocalVisibleRect(qwbzVisibleRect)
-                && qwbzMessageOwner != null && qwbzMessageText != null
+        if (qwbzMessageOwner != null && qwbzMessageText != null
                 && qwbzMessageText.indexOf(0x2063) >= 0
                 && (qwbzMessageOwner != qwbzEmojiPreparedMessage
-                    || !qwbzMessageText.equals(qwbzEmojiPreparedText))) {
+                    || !qwbzMessageText.equals(qwbzEmojiPreparedText))
+                && isShown() && getLocalVisibleRect(qwbzEmojiVisibleRect)) {
             final TLRPC.Message qwbzPreparedMessage = qwbzMessageOwner;
             final String qwbzPreparedText = qwbzMessageText;
             org.telegram.messenger.QwbzrqgramChatEmoji.decode(qwbzPreparedMessage);
