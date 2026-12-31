@@ -1173,11 +1173,15 @@ public final class QwbzrqgramChatEmoji {
             if (entity.offset < 0 || entity.length <= 0 || position > result.length()
                     || entity.document_id <= 0) continue;
             String metadata = marker(entity.document_id, entity.length);
-            result.insert(position, metadata);
-            for (TLRPC.MessageEntity other : entities) {
-                if (other == entity) continue;
-                if (other.offset >= position) other.offset += metadata.length();
-                else if (other.offset + other.length > position) other.length += metadata.length();
+            boolean markerAlreadyPresent = position + metadata.length() <= result.length()
+                    && result.substring(position, position + metadata.length()).equals(metadata);
+            if (!markerAlreadyPresent) {
+                result.insert(position, metadata);
+                for (TLRPC.MessageEntity other : entities) {
+                    if (other == entity) continue;
+                    if (other.offset >= position) other.offset += metadata.length();
+                    else if (other.offset + other.length > position) other.length += metadata.length();
+                }
             }
             encoded.add(entity);
         }
@@ -1192,15 +1196,16 @@ public final class QwbzrqgramChatEmoji {
         String text = message.message;
         ArrayList<TLRPC.MessageEntity> restored = message.entities == null
                 ? new ArrayList<>() : new ArrayList<>(message.entities);
-        StringBuilder clean = new StringBuilder(text);
-        int search = clean.length();
+        int search = text.length();
+        boolean changed = false;
         while (search > 0) {
-            // Each marker is SEP + 80 bits + SEP. lastIndexOf() returns the
-            // closing separator, so locate and validate the opening one.
-            int close = clean.lastIndexOf(String.valueOf(SEP), search - 1);
+            // Keep the invisible marker in the wire text. Removing it here
+            // would also remove the only copy of the emoji ID before Telegram
+            // stores or echoes the message to other QWBZRQGRAM clients.
+            int close = text.lastIndexOf(String.valueOf(SEP), search - 1);
             if (close < 0) break;
             int start = close - META_BITS - 1;
-            if (start < 0 || clean.charAt(start) != SEP) {
+            if (start < 0 || text.charAt(start) != SEP) {
                 search = close;
                 continue;
             }
@@ -1209,7 +1214,7 @@ public final class QwbzrqgramChatEmoji {
             int length = 0;
             boolean valid = true;
             for (int i = 0; i < META_BITS; i++) {
-                char bit = clean.charAt(start + 1 + i);
+                char bit = text.charAt(start + 1 + i);
                 if (bit != ZERO && bit != ONE) {
                     valid = false;
                     break;
@@ -1221,34 +1226,42 @@ public final class QwbzrqgramChatEmoji {
                 }
             }
 
-            int markerEnd = close + 1;
-            int markerLength = markerEnd - start;
             if (!valid || documentId <= 0 || length <= 0 || length > 65535 || start < length) {
                 search = start;
                 continue;
             }
 
-            TLRPC.TL_messageEntityCustomEmoji entity = new TLRPC.TL_messageEntityCustomEmoji();
-            entity.offset = start - length;
-            entity.length = length;
-            entity.document_id = documentId;
-            restored.add(entity);
-
-            clean.delete(start, markerEnd);
-            for (TLRPC.MessageEntity other : restored) {
-                if (other == entity) continue;
-                if (other.offset >= markerEnd) {
-                    other.offset -= markerLength;
-                } else if (other.offset + other.length > start) {
-                    other.length = Math.max(0, other.length - markerLength);
+            int entityOffset = start - length;
+            boolean alreadyRestored = false;
+            for (TLRPC.MessageEntity existing : restored) {
+                if (existing instanceof TLRPC.TL_messageEntityCustomEmoji) {
+                    TLRPC.TL_messageEntityCustomEmoji custom =
+                            (TLRPC.TL_messageEntityCustomEmoji) existing;
+                    if (custom.document_id == documentId
+                            && custom.offset == entityOffset
+                            && custom.length == length) {
+                        alreadyRestored = true;
+                        break;
+                    }
                 }
             }
+            if (!alreadyRestored) {
+                TLRPC.TL_messageEntityCustomEmoji entity =
+                        new TLRPC.TL_messageEntityCustomEmoji();
+                entity.offset = entityOffset;
+                entity.length = length;
+                entity.document_id = documentId;
+                restored.add(entity);
+                changed = true;
+            }
+
+            // Markers stay in the message string, so offsets for all other
+            // entities remain valid and repeated decoding is idempotent.
             search = start;
         }
 
-        if (clean.length() != text.length()) {
+        if (changed) {
             Collections.sort(restored, Comparator.comparingInt((TLRPC.MessageEntity a) -> a.offset));
-            message.message = clean.toString();
             message.entities = restored;
         }
     }
@@ -1284,6 +1297,36 @@ message_data = message_data.replace(
         message_anchor + "\n        QwbzrqgramChatEmoji.decode(messageOwner);"
 )
 message_object.write_text(message_data, encoding="utf-8")
+
+# DialogCell renders chat-list previews independently from the full chat layout.
+# Attach custom-emoji spans to the preview text as well, including Saved Messages.
+dialogs_cell = root / "TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java"
+dialogs_cell_data = dialogs_cell.read_text(encoding="utf-8")
+dialogs_preview_anchor = "        CharSequence msgText = message != null ? message.messageText : null;"
+if dialogs_cell_data.count(dialogs_preview_anchor) < 1:
+    raise SystemExit("Could not safely locate DialogCell last-message preview setup.")
+dialogs_preview_patch = """        if (message != null && message.messageText != null) {
+            ArrayList<TLRPC.MessageEntity> qwbzPreviewEntities = message.getEntities();
+            if (qwbzPreviewEntities != null) {
+                boolean hasQwbzCustomEmoji = false;
+                for (TLRPC.MessageEntity entity : qwbzPreviewEntities) {
+                    if (entity instanceof TLRPC.TL_messageEntityCustomEmoji) {
+                        hasQwbzCustomEmoji = true;
+                        break;
+                    }
+                }
+                if (hasQwbzCustomEmoji) {
+                    message.messageText = MessageObject.replaceAnimatedEmoji(
+                            message.messageText,
+                            qwbzPreviewEntities,
+                            currentMessagePaint.getFontMetricsInt()
+                    );
+                }
+            }
+        }
+""" + dialogs_preview_anchor
+dialogs_cell_data = dialogs_cell_data.replace(dialogs_preview_anchor, dialogs_preview_patch, 1)
+dialogs_cell.write_text(dialogs_cell_data, encoding="utf-8")
 
 
 # Independent QWBZRQGRAM Premium membership and badge.
