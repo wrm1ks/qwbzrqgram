@@ -1296,7 +1296,9 @@ dialogs_preview_indent = dialogs_preview_match.group(1)
 dialogs_preview_patch = dialogs_preview_anchor + """
         // QWBZRQGRAM: attach custom-emoji spans to the actual preview value
         // before DialogCell stores it in lastMessageString.
-        if (message != null && msgText != null) {
+        if (visibleOnScreen && isShown()
+                && getLocalVisibleRect(qwbzPreviewVisibleRect)
+                && message != null && msgText != null) {
             ArrayList<TLRPC.MessageEntity> qwbzPreviewEntities = message.getEntities();
             if (qwbzPreviewEntities != null) {
                 boolean hasQwbzCustomEmoji = false;
@@ -1325,7 +1327,7 @@ if dialogs_cell_data.count(dialog_visible_field) != 1:
     raise SystemExit("Could not locate DialogCell visibility state for lazy preview cache.")
 dialogs_cell_data = dialogs_cell_data.replace(
     dialog_visible_field,
-    dialog_visible_field + "\n    private String qwbzPreviewPreparedText;",
+    dialog_visible_field + "\n    private final android.graphics.Rect qwbzPreviewVisibleRect = new android.graphics.Rect();\n    private TLRPC.Message qwbzPreviewPreparedMessage;\n    private String qwbzPreviewPreparedText;",
     1
 )
 # Decode and attach custom-emoji spans only when a chat preview is actually drawn.
@@ -1342,10 +1344,20 @@ if dialogs_cell_data.count(dialog_draw_anchor) != 1:
 dialog_draw_patch = dialog_draw_anchor + """        if (message != null && message.messageOwner != null
                 && message.messageOwner.message != null
                 && message.messageOwner.message.indexOf(0x2063) >= 0
-                && !message.messageOwner.message.equals(qwbzPreviewPreparedText)) {
-            org.telegram.messenger.QwbzrqgramChatEmoji.decode(message.messageOwner);
-            qwbzPreviewPreparedText = message.messageOwner.message;
-            update(0, false);
+                && (message.messageOwner != qwbzPreviewPreparedMessage
+                    || !message.messageOwner.message.equals(qwbzPreviewPreparedText))) {
+            final TLRPC.Message qwbzPreparedMessage = message.messageOwner;
+            final String qwbzPreparedText = qwbzPreparedMessage.message;
+            org.telegram.messenger.QwbzrqgramChatEmoji.decode(qwbzPreparedMessage);
+            qwbzPreviewPreparedMessage = qwbzPreparedMessage;
+            qwbzPreviewPreparedText = qwbzPreparedText;
+            // Do not mutate/rebind a DialogCell while its Canvas is being drawn.
+            post(() -> {
+                if (message != null && message.messageOwner == qwbzPreparedMessage
+                        && qwbzPreparedText.equals(qwbzPreparedMessage.message)) {
+                    update(0, false);
+                }
+            });
         }
 """
 dialogs_cell_data = dialogs_cell_data.replace(dialog_draw_anchor, dialog_draw_patch, 1)
@@ -1360,7 +1372,7 @@ if chat_message_cell_data.count(chat_cell_field_anchor) != 1:
     raise SystemExit("Could not locate ChatMessageCell state field for visible emoji preparation.")
 chat_message_cell_data = chat_message_cell_data.replace(
     chat_cell_field_anchor,
-    chat_cell_field_anchor + "\n    private String qwbzEmojiPreparedText;",
+    chat_cell_field_anchor + "\n    private TLRPC.Message qwbzEmojiPreparedMessage;\n    private String qwbzEmojiPreparedText;",
     1
 )
 chat_draw_anchor = """    public void drawInternal(Canvas canvas) {
@@ -1371,15 +1383,27 @@ chat_draw_anchor = """    public void drawInternal(Canvas canvas) {
 if chat_message_cell_data.count(chat_draw_anchor) != 1:
     raise SystemExit("Could not safely locate ChatMessageCell.drawInternal() visibility gate.")
 chat_draw_patch = chat_draw_anchor + """        android.graphics.Rect qwbzVisibleRect = new android.graphics.Rect();
-        String qwbzMessageText = currentMessageObject.messageOwner != null
-                ? currentMessageObject.messageOwner.message : null;
+        TLRPC.Message qwbzMessageOwner = currentMessageObject.messageOwner;
+        String qwbzMessageText = qwbzMessageOwner != null ? qwbzMessageOwner.message : null;
         if (isShown() && getLocalVisibleRect(qwbzVisibleRect)
-                && qwbzMessageText != null && qwbzMessageText.indexOf(0x2063) >= 0
-                && !qwbzMessageText.equals(qwbzEmojiPreparedText)) {
-            org.telegram.messenger.QwbzrqgramChatEmoji.decode(currentMessageObject.messageOwner);
-            qwbzEmojiPreparedText = qwbzMessageText;
-            setMessageContent(currentMessageObject, currentMessagesGroup,
-                    pinnedBottom, pinnedTop, firstInChat, lastInChatList);
+                && qwbzMessageOwner != null && qwbzMessageText != null
+                && qwbzMessageText.indexOf(0x2063) >= 0
+                && (qwbzMessageOwner != qwbzEmojiPreparedMessage
+                    || !qwbzMessageText.equals(qwbzEmojiPreparedText))) {
+            final TLRPC.Message qwbzPreparedMessage = qwbzMessageOwner;
+            final String qwbzPreparedText = qwbzMessageText;
+            org.telegram.messenger.QwbzrqgramChatEmoji.decode(qwbzPreparedMessage);
+            qwbzEmojiPreparedMessage = qwbzPreparedMessage;
+            qwbzEmojiPreparedText = qwbzPreparedText;
+            // Rebuild message layout after the current draw pass has completed.
+            post(() -> {
+                if (currentMessageObject != null
+                        && currentMessageObject.messageOwner == qwbzPreparedMessage
+                        && qwbzPreparedText.equals(qwbzPreparedMessage.message)) {
+                    setMessageContent(currentMessageObject, currentMessagesGroup,
+                            pinnedBottom, pinnedTop, firstInChat, lastInChatList);
+                }
+            });
         }
 """
 chat_message_cell_data = chat_message_cell_data.replace(chat_draw_anchor, chat_draw_patch, 1)
