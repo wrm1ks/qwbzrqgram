@@ -995,10 +995,12 @@ public final class QwbzrqgramVerification {
 
     public static void refreshIfNeeded() {
         long now = SystemClock.elapsedRealtime();
-        if (requestRunning || (loaded && now - lastRefresh < 60_000L)) return;
+        if (requestRunning || (lastRefresh > 0 && now - lastRefresh < 60_000L)) return;
         synchronized (QwbzrqgramVerification.class) {
-            if (requestRunning || (loaded && now - lastRefresh < 60_000L)) return;
+            if (requestRunning || (lastRefresh > 0 && now - lastRefresh < 60_000L)) return;
             requestRunning = true;
+            // Also rate-limit failed requests; verification is queried per visible row.
+            lastRefresh = now;
         }
         EXECUTOR.execute(() -> {
             HttpURLConnection connection = null;
@@ -1380,6 +1382,8 @@ public final class QwbzrqgramPremium {
     private static volatile boolean running;
     private static volatile boolean membershipCacheLoaded;
     private static volatile boolean linkCheckRunning;
+    private static volatile boolean localCacheInitialized;
+    private static volatile long lastLinkCheck;
     public interface LinkCallback { void onResult(boolean success, String message); }
     private static final class ProfileSnapshot {
         final TLRPC.PeerColor color;
@@ -1916,10 +1920,14 @@ public final class QwbzrqgramPremium {
     private static void checkAutomaticProfileLink() {
         loadMembershipCache();
         long currentUserId = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
-        if (!MEMBERS.contains(currentUserId) || isLinked() || linkCheckRunning) return;
+        long now = System.currentTimeMillis();
+        if (!MEMBERS.contains(currentUserId) || isLinked() || linkCheckRunning
+                || (lastLinkCheck > 0 && now - lastLinkCheck < 60000)) return;
         synchronized (QwbzrqgramPremium.class) {
-            if (linkCheckRunning || !MEMBERS.contains(currentUserId) || isLinked()) return;
+            if (linkCheckRunning || !MEMBERS.contains(currentUserId) || isLinked()
+                    || (lastLinkCheck > 0 && now - lastLinkCheck < 60000)) return;
             linkCheckRunning = true;
+            lastLinkCheck = now;
         }
         EXECUTOR.execute(() -> {
             try {
@@ -1979,16 +1987,25 @@ public final class QwbzrqgramPremium {
 
     private static void refreshIfNeeded() {
         checkAutomaticProfileLink();
-        if (!loaded) {
-            loadLocalStatusEmoji();
-            applyPendingProfileSettings();
-            applyCachedProfileSettings();
+        if (!loaded && !localCacheInitialized) {
+            synchronized (QwbzrqgramPremium.class) {
+                if (!localCacheInitialized) {
+                    loadLocalStatusEmoji();
+                    applyPendingProfileSettings();
+                    localCacheInitialized = true;
+                    // Apply the local snapshot once, not once for every chat row
+                    // that asks UserConfig.isPremium() while the network is loading.
+                    applyCachedProfileSettings();
+                }
+            }
         }
         long now = System.currentTimeMillis();
-        if (running || (loaded && now - lastRefresh < 60000)) return;
+        if (running || (lastRefresh > 0 && now - lastRefresh < 60000)) return;
         synchronized (QwbzrqgramPremium.class) {
-            if (running || (loaded && now - lastRefresh < 60000)) return;
+            if (running || (lastRefresh > 0 && now - lastRefresh < 60000)) return;
             running = true;
+            // Throttle failed requests too; otherwise every subsequent UI bind retries.
+            lastRefresh = now;
         }
         EXECUTOR.execute(() -> {
             HttpURLConnection connection = null;
