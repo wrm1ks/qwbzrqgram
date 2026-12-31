@@ -64,6 +64,76 @@ function randomHex(bytes) {
   return Array.from(values, value => value.toString(16).padStart(2, "0")).join("");
 }
 
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(value)));
+  return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
+}
+
+async function handleLinkCallback(callback, env) {
+  const data = String(callback.data || "");
+  const match = /^link:([a-f0-9]{32})$/.exec(data);
+  const fromId = validId(callback.from && callback.from.id);
+  if (!match || !fromId) {
+    await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Некорректный запрос.", show_alert: true });
+    return;
+  }
+  const requestId = match[1];
+  const key = "profile_link_request_" + requestId;
+  const raw = await env.VERIFIED_USERS.get(key);
+  if (!raw) {
+    await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Запрос истёк. Откройте приложение и отправьте /link ещё раз.", show_alert: true });
+    return;
+  }
+  let request;
+  try { request = JSON.parse(raw); } catch { request = null; }
+  if (!request || request.user_id !== fromId) {
+    await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Этот запрос создан другим Telegram-аккаунтом.", show_alert: true });
+    return;
+  }
+  if (request.status !== "pending") {
+    await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Запрос уже обработан.", show_alert: true });
+    return;
+  }
+  const premiumIds = await env.VERIFIED_USERS.get("premium_users_v1", "json") || [];
+  if (!premiumIds.includes(fromId)) {
+    await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Для синхронизации нужен Qwbzrqgram Premium.", show_alert: true });
+    return;
+  }
+  const token = randomHex(32);
+  await env.VERIFIED_USERS.put("profile_token_" + token, fromId);
+  request.status = "approved";
+  await env.VERIFIED_USERS.put(key, JSON.stringify(request), { expirationTtl: 600 });
+  const settings = await loadProfileSettings(env, fromId);
+  await env.VERIFIED_USERS.put("profile_link_result_" + requestId, JSON.stringify({
+    token, user_id: fromId, settings: Object.keys(settings).length ? settings : null,
+    status_emoji_id: settings.status_emoji_id || null
+  }), { expirationTtl: 600 });
+  await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Привязка подтверждена!" });
+  if (callback.message) {
+    await telegramApi(env, "editMessageText", {
+      chat_id: callback.message.chat.id, message_id: callback.message.message_id,
+      text: "✅ Привязка Qwbzrqgram подтверждена. Приложение подключится автоматически."
+    });
+  }
+}
+
+async function loadProfileSettings(env, userId) {
+  const legacy = await env.VERIFIED_USERS.get("premium_profile_settings_v1", "json") || {};
+  const settings = await env.VERIFIED_USERS.get("premium_profile_settings_user_" + userId, "json") || legacy[userId] || {};
+  const fields = ["status_emoji_id", "name_color", "name_emoji_id", "name_collectible_id", "name_collectible", "profile_color", "profile_emoji_id"];
+  await Promise.all(fields.map(async field => {
+    const raw = await env.VERIFIED_USERS.get("premium_profile_setting_" + userId + "_" + field);
+    if (raw !== null) {
+      try { settings[field] = JSON.parse(raw); } catch {}
+    }
+  }));
+  const statusIds = await env.VERIFIED_USERS.get("premium_profile_emoji_ids_v1", "json") || {};
+  const statusId = Object.prototype.hasOwnProperty.call(settings, "status_emoji_id")
+    ? settings.status_emoji_id : (statusIds[userId] || null);
+  if (statusId) settings.status_emoji_id = statusId;
+  return settings;
+}
+
 function safeEqual(a, b) {
   const left = new TextEncoder().encode(String(a));
   const right = new TextEncoder().encode(String(b));
@@ -84,6 +154,10 @@ function parseAdminCommand(text) {
 }
 
 async function handleTelegramUpdate(update, env) {
+  if (update && update.callback_query) {
+    await handleLinkCallback(update.callback_query, env);
+    return;
+  }
   const message = update && update.message;
   if (!message || !message.chat || message.chat.type !== "private" || !message.from) return;
   const chatId = String(message.chat.id);
@@ -136,7 +210,7 @@ async function handleTelegramUpdate(update, env) {
   if (first === "/help" || first.startsWith("/help@")) {
     await telegramApi(env, "sendMessage", {
       chat_id: chatId,
-      text: "Команды пользователя:\n/id — показать ваш Telegram ID\n/profile — проверить статусы аккаунта\n/link — получить код для синхронизации Premium-профиля"
+      text: "Команды пользователя:\n/id — показать ваш Telegram ID\n/profile — проверить статусы аккаунта\n/link — запросить подтверждение привязки Premium-профиля"
     });
     return;
   }
@@ -145,22 +219,26 @@ async function handleTelegramUpdate(update, env) {
     return;
   }
   if (first === "/link" || first.startsWith("/link@")) {
-    let code = "";
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const candidate = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
-      if (!(await env.VERIFIED_USERS.get("profile_link_code_" + candidate))) {
-        code = candidate;
-        break;
-      }
-    }
-    if (!code) {
-      await telegramApi(env, "sendMessage", { chat_id: chatId, text: "Не удалось создать код. Попробуйте ещё раз." });
+    const requestId = await env.VERIFIED_USERS.get("profile_link_pending_user_" + userId);
+    if (!requestId) {
+      await telegramApi(env, "sendMessage", {
+        chat_id: chatId,
+        text: "Не вижу активного запроса от приложения. Откройте Qwbzrqgram, убедитесь, что интернет работает, подождите немного и отправьте /link ещё раз."
+      });
       return;
     }
-    await env.VERIFIED_USERS.put("profile_link_code_" + code, userId, { expirationTtl: 600 });
+    const raw = await env.VERIFIED_USERS.get("profile_link_request_" + requestId);
+    let request;
+    try { request = JSON.parse(raw || "null"); } catch { request = null; }
+    if (!request || request.user_id !== userId || request.status !== "pending") {
+      await env.VERIFIED_USERS.delete("profile_link_pending_user_" + userId);
+      await telegramApi(env, "sendMessage", { chat_id: chatId, text: "Запрос привязки истёк. Откройте приложение и отправьте /link ещё раз." });
+      return;
+    }
     await telegramApi(env, "sendMessage", {
       chat_id: chatId,
-      text: "🔐 Код привязки Qwbzrqgram: " + code + "\n\nВведите его в приложении Qwbzrqgram в окне синхронизации профиля. Код действует 10 минут и одноразовый. Никому его не пересылайте."
+      text: "🔐 Qwbzrqgram запросил привязку Premium-профиля к этому Telegram-аккаунту. Если это вы, подтвердите действие:",
+      reply_markup: { inline_keyboard: [[{ text: "✅ Подтвердить привязку", callback_data: "link:" + requestId }]] }
     });
     return;
   }
@@ -339,6 +417,45 @@ export default {
         else delete profileEmojiIds[userId];
       }
       return json({ ids, profile_emojis: profileEmojis, profile_emoji_ids: profileEmojiIds, profile_emoji_alt: profileEmojiAlt, profile_settings: profileSettings, updated_at: new Date().toISOString() });
+    }
+
+    if (request.method === "POST" && url.pathname === "/v1/profile/link/request") {
+      let body;
+      try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+      const userId = validId(body.user_id);
+      const secret = String(body.secret || "");
+      if (!userId || !/^[a-f0-9]{64}$/i.test(secret)) return json({ error: "invalid_request" }, 400);
+      const premiumIds = await env.VERIFIED_USERS.get("premium_users_v1", "json") || [];
+      if (!premiumIds.includes(userId)) return json({ error: "qwbzrqgram_premium_required" }, 403);
+      const requestId = randomHex(16);
+      const record = { user_id: userId, secret_hash: await sha256Hex(secret), status: "pending" };
+      await env.VERIFIED_USERS.put("profile_link_request_" + requestId, JSON.stringify(record), { expirationTtl: 600 });
+      await env.VERIFIED_USERS.put("profile_link_pending_user_" + userId, requestId, { expirationTtl: 600 });
+      return json({ ok: true, request_id: requestId, expires_in: 600 });
+    }
+
+    if (request.method === "POST" && url.pathname === "/v1/profile/link/poll") {
+      let body;
+      try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+      const requestId = String(body.request_id || "");
+      const secret = String(body.secret || "");
+      if (!/^[a-f0-9]{32}$/.test(requestId) || !/^[a-f0-9]{64}$/i.test(secret)) return json({ error: "invalid_request" }, 400);
+      const key = "profile_link_request_" + requestId;
+      const raw = await env.VERIFIED_USERS.get(key);
+      if (!raw) return json({ error: "link_request_expired" }, 410);
+      let record;
+      try { record = JSON.parse(raw); } catch { return json({ error: "invalid_request" }, 400); }
+      if (!safeEqual(record.secret_hash || "", await sha256Hex(secret))) return json({ error: "unauthorized" }, 401);
+      if (record.status !== "approved") return json({ ok: true, pending: true });
+      const resultRaw = await env.VERIFIED_USERS.get("profile_link_result_" + requestId);
+      if (!resultRaw) return json({ error: "link_result_expired" }, 410);
+      let result;
+      try { result = JSON.parse(resultRaw); } catch { return json({ error: "invalid_result" }, 500); }
+      if (result.user_id !== record.user_id) return json({ error: "invalid_result" }, 500);
+      await env.VERIFIED_USERS.delete("profile_link_result_" + requestId);
+      await env.VERIFIED_USERS.delete(key);
+      await env.VERIFIED_USERS.delete("profile_link_pending_user_" + record.user_id);
+      return json({ ok: true, pending: false, token: result.token, user_id: result.user_id, settings: result.settings, status_emoji_id: result.status_emoji_id });
     }
 
     if (request.method === "POST" && url.pathname === "/v1/profile/link") {
