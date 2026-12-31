@@ -1393,6 +1393,7 @@ public final class QwbzrqgramPremium {
             try {
                 org.json.JSONObject body = new org.json.JSONObject();
                 body.put("code", normalized);
+                body.put("user_id", String.valueOf(UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId()));
                 org.json.JSONObject response = postJson(LINK_ENDPOINT, body, null);
                 String token = response.optString("token", "");
                 long selfId = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
