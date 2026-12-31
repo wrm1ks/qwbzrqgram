@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - ".github/workflows/android.yml"
   workflow_dispatch:
 
 permissions:
@@ -63,11 +65,17 @@ jobs:
         with:
           path: upstream
           key: telegram-upstream-source-${{ steps.upstream.outputs.sha }}
+          restore-keys: |
+            telegram-upstream-source-
 
       - name: Checkout upstream source and submodules
         run: |
           if [ -d upstream/.git ]; then
             echo "Restoring Telegram source from cached Git objects"
+            # Reuse the previous source cache and fetch only a missing revision.
+            if ! git -C upstream cat-file -e "${TELEGRAM_UPSTREAM_SHA}^{commit}" 2>/dev/null; then
+              git -C upstream fetch --no-tags --depth=1 origin "$TELEGRAM_UPSTREAM_SHA"
+            fi
             git -C upstream checkout --force --detach "$TELEGRAM_UPSTREAM_SHA"
             # A cache hit normally contains all submodules at the exact pinned
             # revisions. Avoid contacting GitHub for every submodule on each run.
@@ -81,7 +89,6 @@ jobs:
           else
             git clone --recursive --depth 1 --shallow-submodules https://github.com/TelegramMessenger/Telegram-Android.git upstream
             git -C upstream checkout --force --detach "$TELEGRAM_UPSTREAM_SHA"
-            git -C upstream submodule update --init --recursive --depth 1
           fi
 
           # The cache stores the working tree as well as Git objects. Previous
@@ -205,7 +212,7 @@ jobs:
           set -euo pipefail
           ccache --zero-stats
           chmod +x gradlew
-          ./gradlew --no-daemon --build-cache --parallel --stacktrace :TMessagesProj_AppStandalone:assembleAfatStandalone
+          ./gradlew --build-cache --parallel --stacktrace :TMessagesProj_AppStandalone:assembleAfatStandalone
           APK="$(find TMessagesProj_AppStandalone/build/outputs/apk -type f -name '*.apk' | head -n 1)"
           if [ -z "$APK" ]; then echo "::error::Release APK was not produced"; exit 1; fi
           cp "$APK" ../QWBZRQGRAM.apk
