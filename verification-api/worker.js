@@ -167,19 +167,24 @@ async function sendAdminStatistics(env, chatId) {
   const users = [];
   let cursor;
   do {
-    const page = await env.VERIFIED_USERS.list(cursor ? { prefix: "bot_user_", cursor } : { prefix: "bot_user_" });
+    const page = await env.VERIFIED_USERS.list(cursor ? { prefix: "bot_chat_", cursor } : { prefix: "bot_chat_" });
     for (const entry of page.keys) {
-      const raw = await env.VERIFIED_USERS.get(entry.name);
-      if (!raw) continue;
-      try { users.push(JSON.parse(raw)); } catch {}
+      const userId = entry.name.slice("bot_chat_".length);
+      if (!validId(userId)) continue;
+      const raw = await env.VERIFIED_USERS.get("bot_user_" + userId);
+      let user = { user_id: userId };
+      if (raw) {
+        try { user = { ...user, ...JSON.parse(raw) }; } catch {}
+      }
+      users.push(user);
     }
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
   users.sort((a, b) => String(a.user_id).localeCompare(String(b.user_id)));
   const lines = ["📊 Пользователи бота: " + users.length, ""];
   for (const user of users) {
-    const nickname = cleanProfileText([user.first_name, user.last_name].filter(Boolean).join(" ")) || "не указан";
-    const username = user.username ? "@" + cleanProfileText(user.username, 64) : "не указан";
+    const nickname = cleanProfileText([user.first_name, user.last_name].filter(Boolean).join(" ")) || "нет данных";
+    const username = user.username ? "@" + cleanProfileText(user.username, 64) : "нет данных";
     lines.push("ID: " + user.user_id + " | Username: " + username + " | Ник: " + nickname + " | Телефон: не предоставлен");
   }
   if (!users.length) lines.push("Пока никто не запускал бота.");
@@ -193,7 +198,6 @@ async function sendAdminStatistics(env, chatId) {
   }
   if (chunk) await telegramApi(env, "sendMessage", { chat_id: chatId, text: chunk });
 }
-
 async function handleTelegramUpdate(update, env) {
   if (update && update.callback_query) {
     await handleLinkCallback(update.callback_query, env);
