@@ -146,21 +146,21 @@ function safeEqual(a, b) {
 }
 
 function parseAdminCommand(text) {
-  const parts = String(text || "").trim().split(/\\s+/);
-  const command = (parts[0] || "").toLowerCase().replace(/^\\//, "").replace(/^\\./, "").split("@")[0];
+  const parts = String(text || "").trim().split(/\s+/);
+  const command = (parts[0] || "").toLowerCase().replace(/^\//, "").replace(/^\./, "").split("@")[0];
   const id = validId(parts[1]);
   if (!["verify", "unverify", "premium", "unpremium"].includes(command)) return null;
   return { command, id };
 }
 
 function cleanProfileText(value, maxLength = 80) {
-  return String(value || "").replace(/[\\r\\n\\t]+/g, " ").replace(/[\\u0000-\\u001f\\u007f]/g, "").trim().slice(0, maxLength);
+  return String(value || "").replace(/[\r\n\t]+/g, " ").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, maxLength);
 }
 
 async function isBotAdmin(env, userId) {
   if (await env.VERIFIED_USERS.get("admin_revoked_" + userId) === "1") return false;
   const admins = await env.VERIFIED_USERS.get("admin_users_v1", "json") || [];
-  return admins.includes(userId) || (validId(env.ADMIN_TELEGRAM_ID) === userId && admins.length === 0);
+  return admins.includes(userId) || validId(env.ADMIN_TELEGRAM_ID) === userId;
 }
 
 async function sendAdminStatistics(env, chatId) {
@@ -185,7 +185,7 @@ async function sendAdminStatistics(env, chatId) {
   if (!users.length) lines.push("Пока никто не запускал бота.");
   let chunk = "";
   for (const line of lines) {
-    const next = chunk ? chunk + "\\n" + line : line;
+    const next = chunk ? chunk + "\n" + line : line;
     if (next.length > 3800) {
       await telegramApi(env, "sendMessage", { chat_id: chatId, text: chunk });
       chunk = line;
