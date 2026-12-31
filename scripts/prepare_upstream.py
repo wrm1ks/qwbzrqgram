@@ -1302,12 +1302,17 @@ message_object.write_text(message_data, encoding="utf-8")
 # Attach custom-emoji spans to the preview text as well, including Saved Messages.
 dialogs_cell = root / "TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java"
 dialogs_cell_data = dialogs_cell.read_text(encoding="utf-8")
-dialogs_preview_anchor = "        CharSequence msgText = message != null ? message.messageText : null;"
-if dialogs_cell_data.count(dialogs_preview_anchor) != 1:
-    raise SystemExit("Could not safely locate DialogCell last-message preview setup.")
+dialogs_preview_match = re.search(
+    r"(?m)^(\\s*)CharSequence\\s+msgText\\s*=\\s*message\\s*!=\\s*null\\s*\\?\\s*message\\.[^;]+;[ \\t]*$",
+    dialogs_cell_data
+)
+if dialogs_preview_match is None:
+    raise SystemExit("Could not safely locate DialogCell preview text assignment in the pinned upstream source.")
+dialogs_preview_anchor = dialogs_preview_match.group(0)
+dialogs_preview_indent = dialogs_preview_match.group(1)
 dialogs_preview_patch = dialogs_preview_anchor + """
-        // QWBZRQGRAM: apply custom-emoji spans to the actual local preview
-        // variable before DialogCell formats and stores it in lastMessageString.
+        // QWBZRQGRAM: attach custom-emoji spans to the actual preview value
+        // before DialogCell stores it in lastMessageString.
         if (message != null && msgText != null) {
             ArrayList<TLRPC.MessageEntity> qwbzPreviewEntities = message.getEntities();
             if (qwbzPreviewEntities != null) {
