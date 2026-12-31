@@ -276,7 +276,7 @@ export default {
       let body;
       try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
       const code = String(body.code || "").trim();
-      if (!/^\\d{6}$/.test(code)) return json({ error: "invalid_link_code" }, 400);
+      if (!/^\d{6}$/.test(code)) return json({ error: "invalid_link_code" }, 400);
       const userId = await env.VERIFIED_USERS.get("profile_link_code_" + code);
       if (!userId) return json({ error: "link_code_expired_or_invalid" }, 401);
       const premiumIds = await env.VERIFIED_USERS.get("premium_users_v1", "json") || [];
