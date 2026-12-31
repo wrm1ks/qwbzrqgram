@@ -1024,6 +1024,7 @@ profile.write_text(data, encoding="utf-8")
 chat_emoji_java = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramChatEmoji.java"
 chat_emoji_java.write_text("""package org.telegram.messenger;
 
+import org.telegram.tgnet.TLRPC;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -1112,7 +1113,7 @@ public final class QwbzrqgramChatEmoji {
             search = end;
         }
         if (clean.length() != text.length()) {
-            Collections.sort(restored, Comparator.comparingInt(a -> a.offset));
+            Collections.sort(restored, Comparator.comparingInt((TLRPC.MessageEntity a) -> a.offset));
             message.message = clean.toString();
             message.entities = restored;
         }
