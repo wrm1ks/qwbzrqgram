@@ -1059,6 +1059,7 @@ public final class QwbzrqgramChatEmoji {
         }
         Collections.sort(custom, (a, b) -> b.offset - a.offset);
         StringBuilder result = new StringBuilder(text);
+        ArrayList<TLRPC.MessageEntity> encoded = new ArrayList<>();
         for (TLRPC.TL_messageEntityCustomEmoji entity : custom) {
             int position = entity.offset + entity.length;
             if (entity.offset < 0 || entity.length <= 0 || position > result.length()
@@ -1070,9 +1071,11 @@ public final class QwbzrqgramChatEmoji {
                 if (other.offset >= position) other.offset += metadata.length();
                 else if (other.offset + other.length > position) other.length += metadata.length();
             }
-            // Remove only after the enhanced-for iteration has finished.
-            entities.remove(entity);
+            encoded.add(entity);
         }
+        // Never mutate entities while iterating over it: Android may otherwise
+        // throw ConcurrentModificationException and drop the outgoing emoji.
+        entities.removeAll(encoded);
         return result.toString();
     }
 
