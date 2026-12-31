@@ -1289,6 +1289,7 @@ public final class QwbzrqgramPremium {
     private static final Set<Long> MEMBERS = Collections.synchronizedSet(new HashSet<>());
     private static final java.util.concurrent.ConcurrentHashMap<Long, Long> PROFILE_EMOJI_IDS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.concurrent.ConcurrentHashMap<Long, org.json.JSONObject> PROFILE_SETTINGS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<Long, ProfileSnapshot> ORIGINAL_PROFILE_STYLES = new java.util.concurrent.ConcurrentHashMap<>();
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static final String SYNC_PREFS = "qwbzrqgram_profile_sync";
     private static volatile long lastRefresh;
@@ -1296,6 +1297,16 @@ public final class QwbzrqgramPremium {
     private static volatile boolean running;
     private static volatile boolean membershipCacheLoaded;
     public interface LinkCallback { void onResult(boolean success, String message); }
+    private static final class ProfileSnapshot {
+        final TLRPC.PeerColor color;
+        final TLRPC.PeerColor profileColor;
+        final int flags2;
+        ProfileSnapshot(TLGen_User user) {
+            color = user.color;
+            profileColor = user.profile_color;
+            flags2 = user.flags2;
+        }
+    }
     private QwbzrqgramPremium() {}
 
     private static void loadMembershipCache() {
@@ -1532,6 +1543,7 @@ public final class QwbzrqgramPremium {
 
     public static void applyProfileStyle(TLGen_User user, int nameColor, long nameEmoji, TLRPC.PeerColor nameCollectible, int profileColor, long profileEmoji) {
         if (user == null) return;
+        ORIGINAL_PROFILE_STYLES.putIfAbsent(user.id, new ProfileSnapshot(user));
         user.flags2 |= 256;
         if (nameCollectible instanceof TLRPC.TL_peerColorCollectible) {
             user.color = nameCollectible;
@@ -1583,7 +1595,16 @@ public final class QwbzrqgramPremium {
     public static void applyProfileSettings(TLGen_User user) {
         if (user == null) return;
         org.json.JSONObject settings = PROFILE_SETTINGS.get(user.id);
-        if (settings == null) return;
+        if (settings == null) {
+            ProfileSnapshot original = ORIGINAL_PROFILE_STYLES.remove(user.id);
+            if (original != null) {
+                user.color = original.color;
+                user.profile_color = original.profileColor;
+                user.flags2 = original.flags2;
+            }
+            return;
+        }
+        ORIGINAL_PROFILE_STYLES.putIfAbsent(user.id, new ProfileSnapshot(user));
         if (settings.has("name_color") || settings.has("name_emoji_id") || settings.has("name_collectible_id") || settings.has("name_collectible")) {
             org.json.JSONObject encodedCollectible = settings.optJSONObject("name_collectible");
             user.flags2 |= 256;
@@ -1639,6 +1660,12 @@ public final class QwbzrqgramPremium {
             try {
                 int account = UserConfig.selectedAccount;
                 MessagesController controller = MessagesController.getInstance(account);
+                for (Long userId : new java.util.ArrayList<>(ORIGINAL_PROFILE_STYLES.keySet())) {
+                    if (!PROFILE_SETTINGS.containsKey(userId)) {
+                        TLGen_User user = controller.getUser(userId);
+                        if (user != null) applyProfileSettings(user);
+                    }
+                }
                 for (java.util.Map.Entry<Long, org.json.JSONObject> entry : PROFILE_SETTINGS.entrySet()) {
                     TLGen_User user = controller.getUser(entry.getKey());
                     if (user != null) applyProfileSettings(user);
