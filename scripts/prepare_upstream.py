@@ -1097,9 +1097,9 @@ apply_qwbz = """        if (applying || !isChannel && !getUserConfig().isPremium
         }
 
         if (!isChannel && !getUserConfig().getCurrentUser().premium
-                && QwbzrqgramPremium.isPremium(getUserConfig().getClientUserId())) {
+                && org.telegram.messenger.QwbzrqgramPremium.isPremium(getUserConfig().getClientUserId())) {
             TLGen_User current = getUserConfig().getCurrentUser();
-            QwbzrqgramPremium.applyProfileStyle(
+            org.telegram.messenger.QwbzrqgramPremium.applyProfileStyle(
                     current,
                     namePage.selectedColor,
                     namePage.selectedEmoji,
