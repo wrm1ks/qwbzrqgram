@@ -198,7 +198,9 @@ jobs:
           set -euo pipefail
           ccache --zero-stats
           chmod +x gradlew
-          ./gradlew --no-daemon --build-cache --parallel --stacktrace :TMessagesProj_AppStandalone:assembleAfatStandalone
+          ./gradlew --no-daemon --build-cache --parallel --stacktrace \
+  :TMessagesProj_AppStandalone:compileAfatStandaloneJavaWithJavac \
+  :TMessagesProj_AppStandalone:assembleAfatStandalone
           APK="$(find TMessagesProj_AppStandalone/build/outputs/apk -type f -name '*.apk' | head -n 1)"
           if [ -z "$APK" ]; then echo "::error::Release APK was not produced"; exit 1; fi
           cp "$APK" ../QWBZRQGRAM.apk
