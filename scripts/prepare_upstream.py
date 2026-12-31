@@ -1303,9 +1303,12 @@ message_object.write_text(message_data, encoding="utf-8")
 dialogs_cell = root / "TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java"
 dialogs_cell_data = dialogs_cell.read_text(encoding="utf-8")
 dialogs_preview_anchor = "        CharSequence msgText = message != null ? message.messageText : null;"
-if dialogs_cell_data.count(dialogs_preview_anchor) < 1:
+if dialogs_cell_data.count(dialogs_preview_anchor) != 1:
     raise SystemExit("Could not safely locate DialogCell last-message preview setup.")
-dialogs_preview_patch = """        if (message != null && message.messageText != null) {
+dialogs_preview_patch = dialogs_preview_anchor + """
+        // QWBZRQGRAM: apply custom-emoji spans to the actual local preview
+        // variable before DialogCell formats and stores it in lastMessageString.
+        if (message != null && msgText != null) {
             ArrayList<TLRPC.MessageEntity> qwbzPreviewEntities = message.getEntities();
             if (qwbzPreviewEntities != null) {
                 boolean hasQwbzCustomEmoji = false;
@@ -1316,15 +1319,15 @@ dialogs_preview_patch = """        if (message != null && message.messageText !=
                     }
                 }
                 if (hasQwbzCustomEmoji) {
-                    message.messageText = MessageObject.replaceAnimatedEmoji(
-                            message.messageText,
+                    msgText = MessageObject.replaceAnimatedEmoji(
+                            msgText,
                             qwbzPreviewEntities,
-                            currentMessagePaint.getFontMetricsInt()
+                            Theme.dialogs_messagePaint[paintIndex].getFontMetricsInt()
                     );
                 }
             }
         }
-""" + dialogs_preview_anchor
+"""
 dialogs_cell_data = dialogs_cell_data.replace(dialogs_preview_anchor, dialogs_preview_patch, 1)
 dialogs_cell.write_text(dialogs_cell_data, encoding="utf-8")
 
@@ -2610,7 +2613,17 @@ dialogs_adapter_priority = """        // QWBZRQGRAM: elevate the official bot in
             if (officialBotIndex >= 0) {
                 array = new ArrayList<>(array);
                 TLGen_Dialog officialBotDialog = array.remove(officialBotIndex);
-                itemInternals.add(0, new ItemInternal(VIEW_TYPE_DIALOG, officialBotDialog));
+                // Keep the native archive folder dialog above the official bot.
+                // Insert directly after it; if no archive dialog exists, use row zero.
+                int archiveIndex = -1;
+                long archiveDialogId = DialogObject.makeFolderDialogId(1);
+                for (int i = 0; i < array.size(); i++) {
+                    if (array.get(i).id == archiveDialogId) {
+                        archiveIndex = i;
+                        break;
+                    }
+                }
+                array.add(archiveIndex >= 0 ? archiveIndex + 1 : 0, officialBotDialog);
             }
         }
 
