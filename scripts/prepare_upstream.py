@@ -2556,8 +2556,8 @@ gift_sheet.write_text(gift_sheet_data, encoding="utf-8")
 print(f"Prepared QWBZRQGRAM release signing and branding (version {version_name}, code {version_code}).")
 
 
-# The upstream DialogsAdapter uses itemInternals; QWBZRQGRAM inserts its
-# official bot through that native adapter rather than a legacy synthetic-row path.
+# The upstream DialogsAdapter uses itemInternals; QWBZRQGRAM elevates
+# its existing official-bot dialog through that native adapter.
 
 # Render the QWBZRQGRAM verification badge in the open one-to-one chat title.
 chat_title_path = root / "TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java"
@@ -2577,24 +2577,11 @@ chat_title_data = chat_title_data.replace(chat_title_marker, """        if (curr
 chat_title_path.write_text(chat_title_data, encoding="utf-8")
 
 
-# Keep the official QWBZRQGRAM bot at the top of the primary chat list.
-# This is a local client-side priority row: it does not alter Telegram's
-# server-side pin settings or the user's pinned chats on other clients.
+# Move the existing official QWBZRQGRAM bot dialog to the first row of the
+# primary chat list. This changes only the client-side ordering; it does not
+# modify Telegram's server-side pinned-chat settings.
 dialogs_adapter_path = root / "TMessagesProj/src/main/java/org/telegram/ui/Adapters/DialogsAdapter.java"
 dialogs_adapter_data = dialogs_adapter_path.read_text(encoding="utf-8")
-dialogs_adapter_field_marker = "    private boolean forceShowEmptyCell;"
-if dialogs_adapter_data.count(dialogs_adapter_field_marker) != 1:
-    raise SystemExit("Could not safely locate DialogsAdapter state fields.")
-dialogs_adapter_data = dialogs_adapter_data.replace(
-    dialogs_adapter_field_marker,
-    dialogs_adapter_field_marker + """
-    private long qwbzrqgramOfficialBotId;
-    private long qwbzrqgramOfficialBotRetryAt;
-    private boolean qwbzrqgramOfficialBotResolving;
-""",
-    1
-)
-
 dialogs_adapter_archive_marker = """        if (dialogsCount == 0 && parentFragment.isArchive()) {
             itemInternals.add(new ItemInternal(VIEW_TYPE_ARCHIVE_FULLSCREEN));
             return;
@@ -2603,45 +2590,34 @@ dialogs_adapter_archive_marker = """        if (dialogsCount == 0 && parentFragm
 """
 if dialogs_adapter_data.count(dialogs_adapter_archive_marker) != 1:
     raise SystemExit("Could not safely locate the primary dialog-list insertion point.")
-dialogs_adapter_priority = """        // QWBZRQGRAM: keep official bot at the top.
+dialogs_adapter_priority = """        // QWBZRQGRAM: elevate the official bot in the main chat list.
         if (parentFragment != null && !isOnlySelect
                 && dialogsType == DialogsActivity.DIALOGS_TYPE_DEFAULT
                 && folderId == 0 && communityId == 0 && !parentFragment.isArchive()) {
-            if (qwbzrqgramOfficialBotId == 0
-                    && !qwbzrqgramOfficialBotResolving
-                    && SystemClock.elapsedRealtime() >= qwbzrqgramOfficialBotRetryAt) {
-                qwbzrqgramOfficialBotResolving = true;
-                qwbzrqgramOfficialBotRetryAt = SystemClock.elapsedRealtime() + 300000L;
-                messagesController.getUserNameResolver().resolve("Qwbzrqgram_official_bot", peerId -> {
-                    qwbzrqgramOfficialBotResolving = false;
-                    TLGen_User resolvedBot = peerId != null
-                            ? messagesController.getUser(peerId) : null;
-                    if (resolvedBot != null && resolvedBot.bot
-                            && UserObject.hasPublicUsername(resolvedBot, "Qwbzrqgram_official_bot")) {
-                        qwbzrqgramOfficialBotId = resolvedBot.id;
-                        AndroidUtilities.runOnUIThread(() -> {
-                            if (parentFragment != null) {
-                                notifyDataSetChanged();
-                            }
-                        });
-                    }
-                });
+            int officialBotIndex = -1;
+            for (int i = 0; i < array.size(); i++) {
+                TLGen_Dialog candidateDialog = array.get(i);
+                if (candidateDialog.id <= 0) {
+                    continue;
+                }
+                TLGen_User candidateUser = messagesController.getUser(candidateDialog.id);
+                if (candidateUser != null && candidateUser.bot
+                        && UserObject.hasPublicUsername(candidateUser, "Qwbzrqgram_official_bot")) {
+                    officialBotIndex = i;
+                    break;
+                }
             }
-
-            if (qwbzrqgramOfficialBotId > 0) {
+            if (officialBotIndex >= 0) {
                 array = new ArrayList<>(array);
-                TLGen_Dialog officialBotDialog = null;
-                for (int i = 0; i < array.size(); i++) {
-                    if (array.get(i).id == qwbzrqgramOfficialBotId) {
-                        officialBotDialog = array.remove(i);
-                        break;
-                    }
-                }
-                if (officialBotDialog == null) {
-                    officialBotDialog = new TLGen_Dialog_dialog();
-                    officialBotDialog.id = qwbzrqgramOfficialBotId;
-                }
+                TLGen_Dialog officialBotDialog = array.remove(officialBotIndex);
                 itemInternals.add(0, new ItemInternal(VIEW_TYPE_DIALOG, officialBotDialog));
             }
         }
 
+"""
+dialogs_adapter_data = dialogs_adapter_data.replace(
+    dialogs_adapter_archive_marker,
+    dialogs_adapter_archive_marker + dialogs_adapter_priority,
+    1
+)
+dialogs_adapter_path.write_text(dialogs_adapter_data, encoding="utf-8")
