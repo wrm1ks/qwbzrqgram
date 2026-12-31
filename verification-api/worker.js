@@ -18,6 +18,19 @@ function validId(value) {
   return /^\d{5,20}$/.test(id) ? id : null;
 }
 
+function decimalId(value, allowZero = false) {
+  if (typeof value !== "string" && !Number.isSafeInteger(value)) return null;
+  const raw = String(value).trim();
+  if (!/^\d{1,19}$/.test(raw)) return null;
+  const normalized = raw.replace(/^0+(?=\d)/, "");
+  if (!allowZero && normalized === "0") return null;
+  return normalized;
+}
+
+function isPositiveDecimalId(value) {
+  return decimalId(value, false) !== null;
+}
+
 
 
 async function telegramApi(env, method, payload) {
@@ -321,8 +334,8 @@ export default {
       } while (cursor);
       for (const [userId, settings] of Object.entries(profileSettings)) {
         if (!Object.prototype.hasOwnProperty.call(settings || {}, "status_emoji_id")) continue;
-        const statusId = settings.status_emoji_id;
-        if (Number.isSafeInteger(statusId) && statusId > 0) profileEmojiIds[userId] = statusId;
+        const statusId = decimalId(settings.status_emoji_id, false);
+        if (statusId !== null) profileEmojiIds[userId] = statusId;
         else delete profileEmojiIds[userId];
       }
       return json({ ids, profile_emojis: profileEmojis, profile_emoji_ids: profileEmojiIds, profile_emoji_alt: profileEmojiAlt, profile_settings: profileSettings, updated_at: new Date().toISOString() });
@@ -398,13 +411,19 @@ export default {
         if (key === "name_collectible") {
           if (!value || typeof value !== "object" || Array.isArray(value)) return json({ error: "invalid_name_collectible" }, 400);
           const collectible = {};
-          for (const field of ["flags", "collectible_id", "gift_emoji_id", "background_emoji_id", "accent_color", "dark_accent_color"]) {
+          for (const field of ["collectible_id", "gift_emoji_id", "background_emoji_id"]) {
+            if (!(field in value)) continue;
+            const id = decimalId(value[field], true);
+            if (id === null) return json({ error: "invalid_name_collectible_" + field }, 400);
+            collectible[field] = id;
+          }
+          for (const field of ["flags", "accent_color", "dark_accent_color"]) {
             if (!(field in value)) continue;
             const number = value[field];
             if (!Number.isSafeInteger(number)) return json({ error: "invalid_name_collectible_" + field }, 400);
             collectible[field] = number;
           }
-          if (!Number.isSafeInteger(collectible.collectible_id) || collectible.collectible_id <= 0) return json({ error: "invalid_name_collectible_id" }, 400);
+          if (!isPositiveDecimalId(collectible.collectible_id)) return json({ error: "invalid_name_collectible_id" }, 400);
           for (const field of ["colors", "dark_colors"]) {
             if (!(field in value)) continue;
             if (!Array.isArray(value[field]) || value[field].length > 8 || value[field].some(color => !Number.isSafeInteger(color))) {
@@ -416,8 +435,13 @@ export default {
           continue;
         }
         if (value === null && key.endsWith("_emoji_id")) { clean[key] = null; continue; }
+        if (key.endsWith("_emoji_id") || key.endsWith("_collectible_id")) {
+          const id = decimalId(value, true);
+          if (id === null) return json({ error: "invalid_" + key }, 400);
+          clean[key] = id;
+          continue;
+        }
         if (!Number.isSafeInteger(value)) return json({ error: "invalid_" + key }, 400);
-        if ((key.endsWith("_emoji_id") || key.endsWith("_collectible_id")) && value < 0) return json({ error: "invalid_" + key }, 400);
         if (key.endsWith("_color") && (value < -1 || value > 1000)) return json({ error: "invalid_" + key }, 400);
         clean[key] = value;
       }
