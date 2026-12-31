@@ -194,6 +194,7 @@ async function handleTelegramUpdate(update, env) {
       delete values[action.id];
       await env.VERIFIED_USERS.put(emojiKey, JSON.stringify(values));
     }
+    await env.VERIFIED_USERS.delete("premium_profile_settings_user_" + action.id);
     const previousToken = await env.VERIFIED_USERS.get("profile_user_token_" + action.id);
     if (previousToken) await env.VERIFIED_USERS.delete("profile_token_" + previousToken);
     await env.VERIFIED_USERS.delete("profile_user_token_" + action.id);
@@ -269,6 +270,23 @@ export default {
       const profileEmojiIds = await env.VERIFIED_USERS.get("premium_profile_emoji_ids_v1", "json") || {};
       const profileEmojiAlt = await env.VERIFIED_USERS.get("premium_profile_emoji_alt_v1", "json") || {};
       const profileSettings = await env.VERIFIED_USERS.get("premium_profile_settings_v1", "json") || {};
+      const prefix = "premium_profile_settings_user_";
+      let cursor;
+      do {
+        const page = await env.VERIFIED_USERS.list(cursor ? { prefix, cursor } : { prefix });
+        await Promise.all(page.keys.map(async entry => {
+          const userId = entry.name.slice(prefix.length);
+          const settings = await env.VERIFIED_USERS.get(entry.name, "json");
+          if (settings && userId) profileSettings[userId] = settings;
+        }));
+        cursor = page.list_complete ? undefined : page.cursor;
+      } while (cursor);
+      for (const [userId, settings] of Object.entries(profileSettings)) {
+        if (!Object.prototype.hasOwnProperty.call(settings || {}, "status_emoji_id")) continue;
+        const statusId = settings.status_emoji_id;
+        if (Number.isSafeInteger(statusId) && statusId > 0) profileEmojiIds[userId] = statusId;
+        else delete profileEmojiIds[userId];
+      }
       return json({ ids, profile_emojis: profileEmojis, profile_emoji_ids: profileEmojiIds, profile_emoji_alt: profileEmojiAlt, profile_settings: profileSettings, updated_at: new Date().toISOString() });
     }
 
@@ -299,13 +317,16 @@ export default {
       const token = randomHex(32);
       await env.VERIFIED_USERS.put("profile_token_" + token, userId);
       await env.VERIFIED_USERS.put("profile_user_token_" + userId, token);
-      const allSettings = await env.VERIFIED_USERS.get("premium_profile_settings_v1", "json") || {};
+      const legacySettings = await env.VERIFIED_USERS.get("premium_profile_settings_v1", "json") || {};
+      const settings = await env.VERIFIED_USERS.get("premium_profile_settings_user_" + userId, "json") || legacySettings[userId] || null;
       const statusIds = await env.VERIFIED_USERS.get("premium_profile_emoji_ids_v1", "json") || {};
+      const statusId = settings && Object.prototype.hasOwnProperty.call(settings, "status_emoji_id")
+        ? settings.status_emoji_id : (statusIds[userId] || null);
       return json({
         ok: true,
         token,
-        settings: allSettings[userId] || null,
-        status_emoji_id: statusIds[userId] || null
+        settings,
+        status_emoji_id: statusId || null
       });
     }
 
@@ -353,17 +374,12 @@ export default {
         if (key.endsWith("_color") && (value < -1 || value > 1000)) return json({ error: "invalid_" + key }, 400);
         clean[key] = value;
       }
-      const key = "premium_profile_settings_v1";
-      const all = await env.VERIFIED_USERS.get(key, "json") || {};
-      all[userId] = { ...(all[userId] || {}), ...clean, updated_at: Date.now() };
-      await env.VERIFIED_USERS.put(key, JSON.stringify(all));
-      if ("status_emoji_id" in clean) {
-        const ids = await env.VERIFIED_USERS.get("premium_profile_emoji_ids_v1", "json") || {};
-        if (clean.status_emoji_id) ids[userId] = clean.status_emoji_id;
-        else delete ids[userId];
-        await env.VERIFIED_USERS.put("premium_profile_emoji_ids_v1", JSON.stringify(ids));
-      }
-      return json({ ok: true, settings: all[userId] });
+      const key = "premium_profile_settings_user_" + userId;
+      const legacy = await env.VERIFIED_USERS.get("premium_profile_settings_v1", "json") || {};
+      const current = await env.VERIFIED_USERS.get(key, "json") || legacy[userId] || {};
+      const updated = { ...current, ...clean, updated_at: Date.now() };
+      await env.VERIFIED_USERS.put(key, JSON.stringify(updated));
+      return json({ ok: true, settings: updated });
     }
 
     if (request.method === "POST" && url.pathname === "/v1/admin/premium/emoji") {
