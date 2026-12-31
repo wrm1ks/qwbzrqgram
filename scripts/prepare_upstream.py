@@ -1235,12 +1235,12 @@ if send_data.count(send_anchor) != 1:
     raise SystemExit("Could not safely locate outgoing message entity setup.")
 send_data = send_data.replace(send_anchor, send_anchor + """
         if (entities != null && !entities.isEmpty()) {
-            // Telegram applies this entity list to the single outgoing body:
-            // caption for media, otherwise message text.
-            if (caption != null) {
-                caption = QwbzrqgramChatEmoji.encode(caption, entities);
-            } else if (message != null) {
+            // The main text body takes priority; media-only sends use caption.
+            // Keep the encoded text in the same local variable later assigned to newMsg.message.
+            if (message != null) {
                 message = QwbzrqgramChatEmoji.encode(message, entities);
+            } else if (caption != null) {
+                caption = QwbzrqgramChatEmoji.encode(caption, entities);
             }
         }""", 1)
 send_helper.write_text(send_data, encoding="utf-8")
