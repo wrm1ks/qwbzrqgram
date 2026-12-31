@@ -1963,7 +1963,23 @@ public final class QwbzrqgramPremium {
                     java.util.Iterator<String> keys = settings.keys();
                     while (keys.hasNext()) {
                         String key = keys.next();
-                        try { PROFILE_SETTINGS.put(Long.parseLong(key), settings.getJSONObject(key)); } catch (Exception ignored) {}
+                        try {
+                            long profileUserId = Long.parseLong(key);
+                            org.json.JSONObject userSettings = settings.getJSONObject(key);
+                            PROFILE_SETTINGS.put(profileUserId, userSettings);
+                            // Recover status IDs from the per-user settings payload as well as
+                            // the aggregate profile_emoji_ids map. This keeps remote clients from
+                            // falling back to the default star when the aggregate map is stale.
+                            if (userSettings.has("status_emoji_id")) {
+                                Object rawStatusId = userSettings.opt("status_emoji_id");
+                                long statusId = 0;
+                                if (rawStatusId != null && rawStatusId != org.json.JSONObject.NULL) {
+                                    try { statusId = Long.parseLong(String.valueOf(rawStatusId)); } catch (Exception ignored) {}
+                                }
+                                if (statusId > 0) PROFILE_EMOJI_IDS.put(profileUserId, statusId);
+                                else PROFILE_EMOJI_IDS.remove(profileUserId);
+                            }
+                        } catch (Exception ignored) {}
                     }
                 }
                 applyPendingProfileSettings();
