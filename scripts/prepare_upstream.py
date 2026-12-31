@@ -1320,6 +1320,15 @@ dialogs_cell_data = dialogs_cell_data.replace(dialogs_preview_anchor, dialogs_pr
 dialogs_cell.write_text(dialogs_cell_data, encoding="utf-8")
 
 # Decode and attach custom-emoji spans only when a chat preview is actually drawn.
+dialog_visible_field = "    private boolean visibleOnScreen = true;"
+if dialogs_cell_data.count(dialog_visible_field) != 1:
+    raise SystemExit("Could not locate DialogCell visibility state for lazy preview cache.")
+dialogs_cell_data = dialogs_cell_data.replace(
+    dialog_visible_field,
+    dialog_visible_field + "\\n    private String qwbzPreviewPreparedText;",
+    1
+)
+# Decode and attach custom-emoji spans only when a chat preview is actually drawn.
 dialog_draw_anchor = """    protected void onDraw(Canvas canvas) {
         if (currentDialogId == 0 && customDialog == null) {
             return;
@@ -1331,7 +1340,11 @@ dialog_draw_anchor = """    protected void onDraw(Canvas canvas) {
 if dialogs_cell_data.count(dialog_draw_anchor) != 1:
     raise SystemExit("Could not safely locate DialogCell visible drawing gate.")
 dialog_draw_patch = dialog_draw_anchor + """        if (message != null && message.messageOwner != null
-                && org.telegram.messenger.QwbzrqgramChatEmoji.decode(message.messageOwner)) {
+                && message.messageOwner.message != null
+                && message.messageOwner.message.indexOf(0x2063) >= 0
+                && !message.messageOwner.message.equals(qwbzPreviewPreparedText)) {
+            org.telegram.messenger.QwbzrqgramChatEmoji.decode(message.messageOwner);
+            qwbzPreviewPreparedText = message.messageOwner.message;
             update(0, false);
         }
 """
@@ -1342,6 +1355,14 @@ dialogs_cell.write_text(dialogs_cell_data, encoding="utf-8")
 # ChatMessageCell decodes custom emoji only when the message cell is actually visible.
 chat_message_cell = root / "TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java"
 chat_message_cell_data = chat_message_cell.read_text(encoding="utf-8")
+chat_cell_field_anchor = "    private boolean frozen;"
+if chat_message_cell_data.count(chat_cell_field_anchor) != 1:
+    raise SystemExit("Could not locate ChatMessageCell state field for visible emoji preparation.")
+chat_message_cell_data = chat_message_cell_data.replace(
+    chat_cell_field_anchor,
+    chat_cell_field_anchor + "\\n    private String qwbzEmojiPreparedText;",
+    1
+)
 chat_draw_anchor = """    public void drawInternal(Canvas canvas) {
         if (currentMessageObject == null) {
             return;
@@ -1350,8 +1371,13 @@ chat_draw_anchor = """    public void drawInternal(Canvas canvas) {
 if chat_message_cell_data.count(chat_draw_anchor) != 1:
     raise SystemExit("Could not safely locate ChatMessageCell.drawInternal() visibility gate.")
 chat_draw_patch = chat_draw_anchor + """        android.graphics.Rect qwbzVisibleRect = new android.graphics.Rect();
+        String qwbzMessageText = currentMessageObject.messageOwner != null
+                ? currentMessageObject.messageOwner.message : null;
         if (isShown() && getLocalVisibleRect(qwbzVisibleRect)
-                && org.telegram.messenger.QwbzrqgramChatEmoji.decode(currentMessageObject.messageOwner)) {
+                && qwbzMessageText != null && qwbzMessageText.indexOf(0x2063) >= 0
+                && !qwbzMessageText.equals(qwbzEmojiPreparedText)) {
+            org.telegram.messenger.QwbzrqgramChatEmoji.decode(currentMessageObject.messageOwner);
+            qwbzEmojiPreparedText = qwbzMessageText;
             setMessageContent(currentMessageObject, currentMessagesGroup,
                     pinnedBottom, pinnedTop, firstInChat, lastInChatList);
         }
