@@ -254,7 +254,7 @@ async function handleTelegramUpdate(update, env) {
     await env.VERIFIED_USERS.delete("admin_session_" + userId);
     await telegramApi(env, "sendMessage", {
       chat_id: chatId,
-      text: "✅ Токен принят. Роль администратора выдана бессрочно — до команды /unadmin.\\n\\nКоманды:\\n/statistic — статистика пользователей\\n/unadmin — снять свою роль администратора\\n.verify ID — выдать верификацию\\n.unverify ID — снять верификацию\\n.premium ID — выдать Qwbzrqgram Premium\\n.unpremium ID — снять Qwbzrqgram Premium"
+      text: "✅ Токен принят. Роль администратора выдана бессрочно — до команды /unadmin.\n\nКоманды:\n/statistic — статистика пользователей\n/unadmin — снять свою роль администратора\n.verify ID — выдать верификацию\n.unverify ID — снять верификацию\n.premium ID — выдать Qwbzrqgram Premium\n.unpremium ID — снять Qwbzrqgram Premium"
     });
     return;
   }
