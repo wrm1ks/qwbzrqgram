@@ -1002,7 +1002,9 @@ profile_needle = "                nameTextView.setText(newString);"
 if data.count(profile_needle) != 1:
     raise SystemExit("Could not safely locate profile name assignment for verification badge.")
 data = data.replace(profile_needle, """                nameTextView.setText(org.telegram.messenger.QwbzrqgramVerification.decorate(
-                        userId, org.telegram.messenger.QwbzrqgramPremium.decorateProfile(userId, newString), Theme.getColor(Theme.key_profile_title)));""", 1)
+                        userId, org.telegram.messenger.QwbzrqgramPremium.decorateProfile(userId, newString, () -> showStatusSelect()), Theme.getColor(Theme.key_profile_title)));
+                nameTextView.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+                nameTextView.setHighlightColor(android.graphics.Color.TRANSPARENT);""", 1)
 profile.write_text(data, encoding="utf-8")
 
 # Reuse Telegram's native animated-emoji status picker, but keep the selection
@@ -1205,8 +1207,26 @@ public final class QwbzrqgramPremium {
     }
 
     public static CharSequence decorateProfile(long userId, CharSequence name) {
+        return decorateProfile(userId, name, null);
+    }
+
+    public static CharSequence decorateProfile(long userId, CharSequence name, Runnable onBadgeClick) {
         if (name == null || !isPremium(userId)) return name;
-        return decorate(userId, name);
+        CharSequence decorated = decorate(userId, name);
+        if (onBadgeClick == null || !(decorated instanceof SpannableStringBuilder)) return decorated;
+        SpannableStringBuilder result = (SpannableStringBuilder) decorated;
+        int start = result.length() - 1;
+        if (start >= 0) {
+            result.setSpan(new android.text.style.ClickableSpan() {
+                @Override public void onClick(android.view.View widget) {
+                    onBadgeClick.run();
+                }
+                @Override public void updateDrawState(android.text.TextPaint ds) {
+                    ds.setUnderlineText(false);
+                }
+            }, start, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return result;
     }
 
     public static void setStatusEmoji(long userId, Long documentId) {
