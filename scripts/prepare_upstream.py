@@ -1321,8 +1321,10 @@ public final class QwbzrqgramPremium {
     }
 
     public static boolean isLinked() {
-        return !ApplicationLoader.applicationContext.getSharedPreferences(SYNC_PREFS, android.content.Context.MODE_PRIVATE)
-                .getString("token", "").isEmpty();
+        SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences(SYNC_PREFS, android.content.Context.MODE_PRIVATE);
+        String token = prefs.getString("token", "");
+        String ownerId = prefs.getString("token_user_id", "");
+        return !token.isEmpty() && ownerId.equals(String.valueOf(UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId()));
     }
 
     public static CharSequence decorate(long userId, CharSequence name) {
@@ -1393,12 +1395,16 @@ public final class QwbzrqgramPremium {
                 body.put("code", normalized);
                 org.json.JSONObject response = postJson(LINK_ENDPOINT, body, null);
                 String token = response.optString("token", "");
+                long selfId = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
+                String ownerId = response.optString("user_id", "");
                 if (!response.optBoolean("ok") || !token.matches("[a-fA-F0-9]{64}")) {
                     throw new IllegalStateException(response.optString("error", "invalid_link_response"));
                 }
+                if (!String.valueOf(selfId).equals(ownerId)) {
+                    throw new IllegalStateException("Telegram ID в боте не совпадает с аккаунтом, открытым в Qwbzrqgram.");
+                }
                 ApplicationLoader.applicationContext.getSharedPreferences(SYNC_PREFS, android.content.Context.MODE_PRIVATE)
-                        .edit().putString("token", token).apply();
-                long selfId = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
+                        .edit().putString("token", token).putString("token_user_id", ownerId).apply();
                 long remoteStatusId = response.optLong("status_emoji_id", 0);
                 if (remoteStatusId > 0) PROFILE_EMOJI_IDS.put(selfId, remoteStatusId);
                 else PROFILE_EMOJI_IDS.remove(selfId);
@@ -1467,8 +1473,10 @@ public final class QwbzrqgramPremium {
     private static void flushPendingSettings() {
         SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences(SYNC_PREFS, android.content.Context.MODE_PRIVATE);
         String token = prefs.getString("token", "");
+        String tokenUserId = prefs.getString("token_user_id", "");
+        String currentUserId = String.valueOf(UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId());
         String snapshot = prefs.getString("pending_settings", "{}");
-        if (token.isEmpty() || snapshot.equals("{}")) return;
+        if (token.isEmpty() || !tokenUserId.equals(currentUserId) || snapshot.equals("{}")) return;
         try {
             org.json.JSONObject body = new org.json.JSONObject();
             body.put("settings", new org.json.JSONObject(snapshot));
