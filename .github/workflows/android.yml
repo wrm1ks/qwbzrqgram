@@ -69,8 +69,15 @@ jobs:
           if [ -d upstream/.git ]; then
             echo "Restoring Telegram source from cached Git objects"
             git -C upstream checkout --force --detach "$TELEGRAM_UPSTREAM_SHA"
-            git -C upstream submodule sync --recursive
-            git -C upstream submodule update --init --recursive --depth 1
+            # A cache hit normally contains all submodules at the exact pinned
+            # revisions. Avoid contacting GitHub for every submodule on each run.
+            if git -C upstream submodule status --recursive | grep -Eq '^[+-U]'; then
+              echo "Cached submodules are incomplete or out of date; refreshing them."
+              git -C upstream submodule sync --recursive
+              git -C upstream submodule update --init --recursive --depth 1
+            else
+              echo "All submodules restored from cache; skipping network update."
+            fi
           else
             git clone --recursive --depth 1 --shallow-submodules https://github.com/TelegramMessenger/Telegram-Android.git upstream
             git -C upstream checkout --force --detach "$TELEGRAM_UPSTREAM_SHA"
