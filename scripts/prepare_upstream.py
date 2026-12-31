@@ -1576,11 +1576,19 @@ public final class QwbzrqgramPremium {
             if ((self.profile_color.flags & 1) != 0) profileColor = self.profile_color.color;
             if ((self.profile_color.flags & 2) != 0) profileEmoji = self.profile_color.background_emoji_id;
         }
-        applyProfileStyle(self, nameColor, nameEmoji, nameCollectible, profileColor, profileEmoji);
         try {
             org.json.JSONObject update = new org.json.JSONObject();
+            update.put("name_color", nameColor);
+            update.put("name_emoji_id", nameEmoji > 0 ? nameEmoji : org.json.JSONObject.NULL);
+            long collectibleId = nameCollectible instanceof TLRPC.TL_peerColorCollectible ? nameCollectible.collectible_id : 0;
+            update.put("name_collectible_id", collectibleId);
+            org.json.JSONObject collectible = encodePeerColor(nameCollectible);
+            update.put("name_collectible", collectible == null ? org.json.JSONObject.NULL : collectible);
+            update.put("profile_color", profileColor);
+            update.put("profile_emoji_id", profileEmoji > 0 ? profileEmoji : org.json.JSONObject.NULL);
             Long statusId = PROFILE_EMOJI_IDS.get(self.id);
             update.put("status_emoji_id", statusId == null ? org.json.JSONObject.NULL : statusId);
+            PROFILE_SETTINGS.put(self.id, new org.json.JSONObject(update.toString()));
             queueProfileSettings(update);
         } catch (Exception ignored) {}
     }
