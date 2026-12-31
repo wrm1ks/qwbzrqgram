@@ -4,9 +4,6 @@ on:
   push:
     branches:
       - main
-    paths-ignore:
-      - ".github/workflows/android.yml"
-      - "scripts/prepare_upstream.py"
   workflow_dispatch:
 
 permissions:
