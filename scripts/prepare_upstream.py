@@ -769,6 +769,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.QwbzrqgramConfig;
+import org.telegram.messenger.QwbzrqgramPremium;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.tl.TL_stars;
 import org.telegram.messenger.R;
@@ -1291,10 +1292,28 @@ public final class QwbzrqgramPremium {
     private static volatile long lastRefresh;
     private static volatile boolean loaded;
     private static volatile boolean running;
+    private static volatile boolean membershipCacheLoaded;
     public interface LinkCallback { void onResult(boolean success, String message); }
     private QwbzrqgramPremium() {}
 
+    private static void loadMembershipCache() {
+        if (membershipCacheLoaded) return;
+        synchronized (QwbzrqgramPremium.class) {
+            if (membershipCacheLoaded) return;
+            try {
+                String saved = ApplicationLoader.applicationContext.getSharedPreferences(SYNC_PREFS, android.content.Context.MODE_PRIVATE)
+                        .getString("premium_members", "[]");
+                org.json.JSONArray array = new org.json.JSONArray(saved);
+                for (int i = 0; i < array.length(); i++) {
+                    try { MEMBERS.add(Long.parseLong(array.getString(i))); } catch (Exception ignored) {}
+                }
+            } catch (Exception ignored) {}
+            membershipCacheLoaded = true;
+        }
+    }
+
     public static boolean isPremium(long userId) {
+        loadMembershipCache();
         refreshIfNeeded();
         return MEMBERS.contains(userId);
     }
@@ -1555,6 +1574,11 @@ public final class QwbzrqgramPremium {
                 }
                 MEMBERS.clear();
                 MEMBERS.addAll(updated);
+                org.json.JSONArray savedMembers = new org.json.JSONArray();
+                for (Long id : updated) savedMembers.put(String.valueOf(id));
+                ApplicationLoader.applicationContext.getSharedPreferences(SYNC_PREFS, android.content.Context.MODE_PRIVATE)
+                        .edit().putString("premium_members", savedMembers.toString()).apply();
+                membershipCacheLoaded = true;
                 PROFILE_EMOJI_IDS.clear();
                 org.json.JSONObject emojiIds = response.optJSONObject("profile_emoji_ids");
                 if (emojiIds != null) {
