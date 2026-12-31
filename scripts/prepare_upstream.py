@@ -1323,9 +1323,9 @@ public final class QwbzrqgramPremium {
             TLRPC.TL_peerColorCollectible collectible = (TLRPC.TL_peerColorCollectible) color;
             value.put("type", "collectible");
             value.put("flags", collectible.flags);
-            value.put("collectible_id", collectible.collectible_id);
-            value.put("gift_emoji_id", collectible.gift_emoji_id);
-            value.put("background_emoji_id", collectible.background_emoji_id);
+            value.put("collectible_id", String.valueOf(collectible.collectible_id));
+            value.put("gift_emoji_id", String.valueOf(collectible.gift_emoji_id));
+            value.put("background_emoji_id", String.valueOf(collectible.background_emoji_id));
             value.put("accent_color", collectible.accent_color);
             org.json.JSONArray colors = new org.json.JSONArray();
             if (collectible.colors != null) for (Integer item : collectible.colors) colors.put(item);
@@ -1340,7 +1340,7 @@ public final class QwbzrqgramPremium {
             value.put("type", "peer");
             value.put("flags", color.flags);
             value.put("color", color.color);
-            value.put("background_emoji_id", color.background_emoji_id);
+            value.put("background_emoji_id", String.valueOf(color.background_emoji_id));
         } else {
             return null;
         }
@@ -1488,7 +1488,7 @@ public final class QwbzrqgramPremium {
         if (userId == UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId()) {
             try {
                 org.json.JSONObject update = new org.json.JSONObject();
-                update.put("status_emoji_id", documentId == null || documentId <= 0 ? org.json.JSONObject.NULL : documentId);
+                update.put("status_emoji_id", documentId == null || documentId <= 0 ? org.json.JSONObject.NULL : String.valueOf(documentId));
                 org.json.JSONObject current = PROFILE_SETTINGS.get(userId);
                 if (current != null) {
                     org.json.JSONObject merged = new org.json.JSONObject(current.toString());
@@ -1580,15 +1580,15 @@ public final class QwbzrqgramPremium {
         try {
             org.json.JSONObject update = new org.json.JSONObject();
             update.put("name_color", nameColor);
-            update.put("name_emoji_id", nameEmoji > 0 ? nameEmoji : org.json.JSONObject.NULL);
+            update.put("name_emoji_id", nameEmoji > 0 ? String.valueOf(nameEmoji) : org.json.JSONObject.NULL);
             long collectibleId = nameCollectible instanceof TLRPC.TL_peerColorCollectible ? nameCollectible.collectible_id : 0;
-            update.put("name_collectible_id", collectibleId);
+            update.put("name_collectible_id", String.valueOf(collectibleId));
             org.json.JSONObject collectible = encodePeerColor(nameCollectible);
             update.put("name_collectible", collectible == null ? org.json.JSONObject.NULL : collectible);
             update.put("profile_color", profileColor);
-            update.put("profile_emoji_id", profileEmoji > 0 ? profileEmoji : org.json.JSONObject.NULL);
+            update.put("profile_emoji_id", profileEmoji > 0 ? String.valueOf(profileEmoji) : org.json.JSONObject.NULL);
             Long statusId = PROFILE_EMOJI_IDS.get(self.id);
-            update.put("status_emoji_id", statusId == null ? org.json.JSONObject.NULL : statusId);
+            update.put("status_emoji_id", statusId == null ? org.json.JSONObject.NULL : String.valueOf(statusId));
             PROFILE_SETTINGS.put(self.id, new org.json.JSONObject(update.toString()));
             queueProfileSettings(update);
         } catch (Exception ignored) {}
@@ -1685,9 +1685,9 @@ public final class QwbzrqgramPremium {
                 TLRPC.TL_peerColorCollectible collectible = (TLRPC.TL_peerColorCollectible) nameCollectible;
                 org.json.JSONObject encoded = new org.json.JSONObject();
                 encoded.put("flags", collectible.flags);
-                encoded.put("collectible_id", collectible.collectible_id);
-                encoded.put("gift_emoji_id", collectible.gift_emoji_id);
-                encoded.put("background_emoji_id", collectible.background_emoji_id);
+                encoded.put("collectible_id", String.valueOf(collectible.collectible_id));
+                encoded.put("gift_emoji_id", String.valueOf(collectible.gift_emoji_id));
+                encoded.put("background_emoji_id", String.valueOf(collectible.background_emoji_id));
                 encoded.put("accent_color", collectible.accent_color);
                 org.json.JSONArray colors = new org.json.JSONArray();
                 if (collectible.colors != null) for (Integer color : collectible.colors) colors.put(color);
