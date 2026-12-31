@@ -195,9 +195,18 @@ async function handleTelegramUpdate(update, env) {
       await env.VERIFIED_USERS.put(emojiKey, JSON.stringify(values));
     }
     await env.VERIFIED_USERS.delete("premium_profile_settings_user_" + action.id);
-    const previousToken = await env.VERIFIED_USERS.get("profile_user_token_" + action.id);
-    if (previousToken) await env.VERIFIED_USERS.delete("profile_token_" + previousToken);
     await env.VERIFIED_USERS.delete("profile_user_token_" + action.id);
+    let tokenCursor;
+    do {
+      const tokenPage = await env.VERIFIED_USERS.list(tokenCursor
+        ? { prefix: "profile_token_", cursor: tokenCursor }
+        : { prefix: "profile_token_" });
+      await Promise.all(tokenPage.keys.map(async entry => {
+        const owner = await env.VERIFIED_USERS.get(entry.name);
+        if (owner === action.id) await env.VERIFIED_USERS.delete(entry.name);
+      }));
+      tokenCursor = tokenPage.list_complete ? undefined : tokenPage.cursor;
+    } while (tokenCursor);
   }
 
   const statusName = isVerify ? "верификация Qwbzrqgram" : "Qwbzrqgram Premium";
@@ -314,11 +323,9 @@ export default {
         return json({ error: "qwbzrqgram_premium_required" }, 403);
       }
       await env.VERIFIED_USERS.delete("profile_link_code_" + code);
-      const previousToken = await env.VERIFIED_USERS.get("profile_user_token_" + userId);
-      if (previousToken) await env.VERIFIED_USERS.delete("profile_token_" + previousToken);
       const token = randomHex(32);
+      // Keep other linked devices active; every device gets its own revocable token.
       await env.VERIFIED_USERS.put("profile_token_" + token, userId);
-      await env.VERIFIED_USERS.put("profile_user_token_" + userId, token);
       const legacySettings = await env.VERIFIED_USERS.get("premium_profile_settings_v1", "json") || {};
       const settings = await env.VERIFIED_USERS.get("premium_profile_settings_user_" + userId, "json") || legacySettings[userId] || null;
       const statusIds = await env.VERIFIED_USERS.get("premium_profile_emoji_ids_v1", "json") || {};
