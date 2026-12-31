@@ -1360,6 +1360,8 @@ import org.telegram.tgnet.TLRPC;
 public final class QwbzrqgramPremium {
     private static final String ENDPOINT = "https://qwbzrqgram.s6229378.workers.dev/v1/premium";
     private static final String LINK_ENDPOINT = "https://qwbzrqgram.s6229378.workers.dev/v1/profile/link";
+    private static final String LINK_REQUEST_ENDPOINT = "https://qwbzrqgram.s6229378.workers.dev/v1/profile/link/request";
+    private static final String LINK_POLL_ENDPOINT = "https://qwbzrqgram.s6229378.workers.dev/v1/profile/link/poll";
     private static final String SETTINGS_ENDPOINT = "https://qwbzrqgram.s6229378.workers.dev/v1/profile/settings";
     private static final Set<Long> MEMBERS = Collections.synchronizedSet(new HashSet<>());
     private static final java.util.concurrent.ConcurrentHashMap<Long, Long> PROFILE_EMOJI_IDS = new java.util.concurrent.ConcurrentHashMap<>();
@@ -1372,6 +1374,7 @@ public final class QwbzrqgramPremium {
     private static volatile boolean loaded;
     private static volatile boolean running;
     private static volatile boolean membershipCacheLoaded;
+    private static volatile boolean linkCheckRunning;
     public interface LinkCallback { void onResult(boolean success, String message); }
     private static final class ProfileSnapshot {
         final TLRPC.PeerColor color;
@@ -1905,7 +1908,70 @@ public final class QwbzrqgramPremium {
         });
     }
 
+    private static void checkAutomaticProfileLink() {
+        if (isLinked() || linkCheckRunning) return;
+        synchronized (QwbzrqgramPremium.class) {
+            if (linkCheckRunning || isLinked()) return;
+            linkCheckRunning = true;
+        }
+        EXECUTOR.execute(() -> {
+            try {
+                SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences(SYNC_PREFS, android.content.Context.MODE_PRIVATE);
+                String requestId = prefs.getString("link_request_id", "");
+                String secret = prefs.getString("link_request_secret", "");
+                if (!requestId.matches("[a-f0-9]{32}") || !secret.matches("[a-f0-9]{64}")) {
+                    byte[] random = new byte[32];
+                    new java.security.SecureRandom().nextBytes(random);
+                    StringBuilder generated = new StringBuilder(64);
+                    for (byte value : random) generated.append(String.format(java.util.Locale.US, "%02x", value & 0xff));
+                    secret = generated.toString();
+                    org.json.JSONObject request = new org.json.JSONObject();
+                    long selfId = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
+                    request.put("user_id", String.valueOf(selfId));
+                    request.put("secret", secret);
+                    org.json.JSONObject created = postJson(LINK_REQUEST_ENDPOINT, request, null);
+                    requestId = created.optString("request_id", "");
+                    if (!requestId.matches("[a-f0-9]{32}")) throw new IllegalStateException("invalid_link_request");
+                    prefs.edit().putString("link_request_id", requestId).putString("link_request_secret", secret).apply();
+                }
+                org.json.JSONObject poll = new org.json.JSONObject();
+                poll.put("request_id", requestId);
+                poll.put("secret", secret);
+                org.json.JSONObject response = postJson(LINK_POLL_ENDPOINT, poll, null);
+                if (response.optBoolean("pending", true)) return;
+                long selfId = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
+                String ownerId = response.optString("user_id", "");
+                String token = response.optString("token", "");
+                if (!response.optBoolean("ok") || !String.valueOf(selfId).equals(ownerId) || !token.matches("[a-fA-F0-9]{64}")) {
+                    throw new IllegalStateException("invalid_link_response");
+                }
+                prefs.edit().putString("token", token).putString("token_user_id", ownerId)
+                        .remove("link_request_id").remove("link_request_secret").apply();
+                long remoteStatusId = response.optLong("status_emoji_id", 0);
+                if (remoteStatusId > 0) PROFILE_EMOJI_IDS.put(selfId, remoteStatusId);
+                else PROFILE_EMOJI_IDS.remove(selfId);
+                org.json.JSONObject remoteSettings = response.optJSONObject("settings");
+                if (remoteSettings != null) {
+                    PROFILE_SETTINGS.put(selfId, remoteSettings);
+                    applyProfileSettings(UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser());
+                } else {
+                    queueCurrentProfileSettings();
+                }
+                flushPendingSettings();
+            } catch (Exception e) {
+                String error = e.getMessage() == null ? "" : e.getMessage();
+                if (error.contains("link_request_expired") || error.contains("link_result_expired")) {
+                    ApplicationLoader.applicationContext.getSharedPreferences(SYNC_PREFS, android.content.Context.MODE_PRIVATE)
+                            .edit().remove("link_request_id").remove("link_request_secret").apply();
+                }
+            } finally {
+                linkCheckRunning = false;
+            }
+        });
+    }
+
     private static void refreshIfNeeded() {
+        checkAutomaticProfileLink();
         if (!loaded) {
             loadLocalStatusEmoji();
             applyPendingProfileSettings();
