@@ -146,11 +146,52 @@ function safeEqual(a, b) {
 }
 
 function parseAdminCommand(text) {
-  const parts = String(text || "").trim().split(/\s+/);
-  const command = (parts[0] || "").toLowerCase().replace(/^\//, "").replace(/^\./, "").split("@")[0];
+  const parts = String(text || "").trim().split(/\\s+/);
+  const command = (parts[0] || "").toLowerCase().replace(/^\\//, "").replace(/^\\./, "").split("@")[0];
   const id = validId(parts[1]);
   if (!["verify", "unverify", "premium", "unpremium"].includes(command)) return null;
   return { command, id };
+}
+
+function cleanProfileText(value, maxLength = 80) {
+  return String(value || "").replace(/[\\r\\n\\t]+/g, " ").replace(/[\\u0000-\\u001f\\u007f]/g, "").trim().slice(0, maxLength);
+}
+
+async function isBotAdmin(env, userId) {
+  if (await env.VERIFIED_USERS.get("admin_revoked_" + userId) === "1") return false;
+  const admins = await env.VERIFIED_USERS.get("admin_users_v1", "json") || [];
+  return admins.includes(userId) || (validId(env.ADMIN_TELEGRAM_ID) === userId && admins.length === 0);
+}
+
+async function sendAdminStatistics(env, chatId) {
+  const users = [];
+  let cursor;
+  do {
+    const page = await env.VERIFIED_USERS.list(cursor ? { prefix: "bot_user_", cursor } : { prefix: "bot_user_" });
+    for (const entry of page.keys) {
+      const raw = await env.VERIFIED_USERS.get(entry.name);
+      if (!raw) continue;
+      try { users.push(JSON.parse(raw)); } catch {}
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  users.sort((a, b) => String(a.user_id).localeCompare(String(b.user_id)));
+  const lines = ["📊 Пользователи бота: " + users.length, ""];
+  for (const user of users) {
+    const nickname = cleanProfileText([user.first_name, user.last_name].filter(Boolean).join(" ")) || "не указан";
+    const username = user.username ? "@" + cleanProfileText(user.username, 64) : "не указан";
+    lines.push("ID: " + user.user_id + " | Username: " + username + " | Ник: " + nickname + " | Телефон: не предоставлен");
+  }
+  if (!users.length) lines.push("Пока никто не запускал бота.");
+  let chunk = "";
+  for (const line of lines) {
+    const next = chunk ? chunk + "\\n" + line : line;
+    if (next.length > 3800) {
+      await telegramApi(env, "sendMessage", { chat_id: chatId, text: chunk });
+      chunk = line;
+    } else chunk = next;
+  }
+  if (chunk) await telegramApi(env, "sendMessage", { chat_id: chatId, text: chunk });
 }
 
 async function handleTelegramUpdate(update, env) {
@@ -164,6 +205,13 @@ async function handleTelegramUpdate(update, env) {
   const userId = validId(message.from.id);
   if (!userId) return;
   await env.VERIFIED_USERS.put("bot_chat_" + userId, chatId);
+  await env.VERIFIED_USERS.put("bot_user_" + userId, JSON.stringify({
+    user_id: userId,
+    username: cleanProfileText(message.from.username, 64),
+    first_name: cleanProfileText(message.from.first_name),
+    last_name: cleanProfileText(message.from.last_name),
+    updated_at: Date.now()
+  }));
   const input = String(message.text || "").trim();
   const first = input.split(/\s+/, 1)[0].toLowerCase();
 
@@ -199,11 +247,34 @@ async function handleTelegramUpdate(update, env) {
       await telegramApi(env, "sendMessage", { chat_id: chatId, text: "⛔ Неверный токен. Доступ не предоставлен." });
       return;
     }
-    await env.VERIFIED_USERS.put("admin_session_" + userId, "1", { expirationTtl: 900 });
+    const admins = new Set(await env.VERIFIED_USERS.get("admin_users_v1", "json") || []);
+    admins.add(userId);
+    await env.VERIFIED_USERS.put("admin_users_v1", JSON.stringify([...admins].sort()));
+    await env.VERIFIED_USERS.delete("admin_revoked_" + userId);
+    await env.VERIFIED_USERS.delete("admin_session_" + userId);
     await telegramApi(env, "sendMessage", {
       chat_id: chatId,
-      text: "✅ Токен принят. Режим администратора активен 15 минут.\n\nКоманды:\n.verify ID — выдать верификацию\n.unverify ID — снять верификацию\n.premium ID — выдать Qwbzrqgram Premium\n.unpremium ID — снять Qwbzrqgram Premium"
+      text: "✅ Токен принят. Роль администратора выдана бессрочно — до команды /unadmin.\\n\\nКоманды:\\n/statistic — статистика пользователей\\n/unadmin — снять свою роль администратора\\n.verify ID — выдать верификацию\\n.unverify ID — снять верификацию\\n.premium ID — выдать Qwbzrqgram Premium\\n.unpremium ID — снять Qwbzrqgram Premium"
     });
+    return;
+  }
+
+  if (first === "/unadmin" || first.startsWith("/unadmin@")) {
+    const admins = new Set(await env.VERIFIED_USERS.get("admin_users_v1", "json") || []);
+    admins.delete(userId);
+    await env.VERIFIED_USERS.put("admin_users_v1", JSON.stringify([...admins].sort()));
+    await env.VERIFIED_USERS.put("admin_revoked_" + userId, "1");
+    await env.VERIFIED_USERS.delete("admin_session_" + userId);
+    await telegramApi(env, "sendMessage", { chat_id: chatId, text: "✅ Роль администратора снята. Для повторного получения потребуется /admin и токен." });
+    return;
+  }
+
+  if (first === "/statistic" || first.startsWith("/statistic@")) {
+    if (!(await isBotAdmin(env, userId))) {
+      await telegramApi(env, "sendMessage", { chat_id: chatId, text: "⛔ Команда доступна только администраторам." });
+      return;
+    }
+    await sendAdminStatistics(env, chatId);
     return;
   }
 
@@ -261,9 +332,7 @@ async function handleTelegramUpdate(update, env) {
 
   const action = parseAdminCommand(input);
   if (!action) return;
-  const adminId = validId(env.ADMIN_TELEGRAM_ID);
-  const hasAdminSession = (await env.VERIFIED_USERS.get("admin_session_" + userId)) === "1";
-  if ((!adminId || userId !== adminId) && !hasAdminSession) {
+  if (!(await isBotAdmin(env, userId))) {
     await telegramApi(env, "sendMessage", { chat_id: chatId, text: "⛔ Нет доступа. Введите /admin и подтвердите токен." });
     return;
   }
