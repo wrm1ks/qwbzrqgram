@@ -210,7 +210,7 @@ async function handleTelegramUpdate(update, env) {
   if (first === "/help" || first.startsWith("/help@")) {
     await telegramApi(env, "sendMessage", {
       chat_id: chatId,
-      text: "Команды пользователя:\n/id — показать ваш Telegram ID\n/profile — проверить статусы аккаунта\n/link — получить код для синхронизации Premium-профиля"
+      text: "Команды пользователя:\n/id — показать ваш Telegram ID\n/profile — проверить статусы аккаунта\n/link — запросить подтверждение привязки Premium-профиля"
     });
     return;
   }
