@@ -1303,7 +1303,7 @@ message_object.write_text(message_data, encoding="utf-8")
 dialogs_cell = root / "TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java"
 dialogs_cell_data = dialogs_cell.read_text(encoding="utf-8")
 dialogs_preview_match = re.search(
-    r"(?m)^([ \t]*)CharSequence[ \t]+msgText[ \t]*=[ \t]*message[ \t]*!=[ \t]*null[ \t]*\?[ \t]*message\.[A-Za-z0-9_]+[ \t]*;[ \t]*$",
+    r"(?m)^([ \t]*)CharSequence[ \t]+msgText[ \t]*=[ \t]*message[ \t]*!=[ \t]*null[ \t]*\?[ \t]*message\.[A-Za-z0-9_]+[ \t]*:[ \t]*null[ \t]*;[ \t]*$",
     dialogs_cell_data
 )
 if dialogs_preview_match is None:
