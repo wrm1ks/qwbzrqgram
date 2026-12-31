@@ -321,11 +321,32 @@ export default {
       try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
       const settings = body.settings;
       if (!settings || typeof settings !== "object" || Array.isArray(settings)) return json({ error: "invalid_settings" }, 400);
-      const allowed = ["status_emoji_id", "name_color", "name_emoji_id", "name_collectible_id", "profile_color", "profile_emoji_id"];
+      const allowed = ["status_emoji_id", "name_color", "name_emoji_id", "name_collectible_id", "name_collectible", "profile_color", "profile_emoji_id"];
       const clean = {};
       for (const key of allowed) {
         if (!(key in settings)) continue;
         const value = settings[key];
+        if (value === null && (key.endsWith("_emoji_id") || key === "name_collectible")) { clean[key] = null; continue; }
+        if (key === "name_collectible") {
+          if (!value || typeof value !== "object" || Array.isArray(value)) return json({ error: "invalid_name_collectible" }, 400);
+          const collectible = {};
+          for (const field of ["flags", "collectible_id", "gift_emoji_id", "background_emoji_id", "accent_color", "dark_accent_color"]) {
+            if (!(field in value)) continue;
+            const number = value[field];
+            if (!Number.isSafeInteger(number)) return json({ error: "invalid_name_collectible_" + field }, 400);
+            collectible[field] = number;
+          }
+          if (!Number.isSafeInteger(collectible.collectible_id) || collectible.collectible_id <= 0) return json({ error: "invalid_name_collectible_id" }, 400);
+          for (const field of ["colors", "dark_colors"]) {
+            if (!(field in value)) continue;
+            if (!Array.isArray(value[field]) || value[field].length > 8 || value[field].some(color => !Number.isSafeInteger(color))) {
+              return json({ error: "invalid_name_collectible_" + field }, 400);
+            }
+            collectible[field] = value[field];
+          }
+          clean[key] = collectible;
+          continue;
+        }
         if (value === null && key.endsWith("_emoji_id")) { clean[key] = null; continue; }
         if (!Number.isSafeInteger(value)) return json({ error: "invalid_" + key }, 400);
         if ((key.endsWith("_emoji_id") || key.endsWith("_collectible_id")) && value < 0) return json({ error: "invalid_" + key }, 400);
