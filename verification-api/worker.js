@@ -325,6 +325,7 @@ export default {
       return json({
         ok: true,
         token,
+        user_id: userId,
         settings,
         status_emoji_id: statusId || null
       });
