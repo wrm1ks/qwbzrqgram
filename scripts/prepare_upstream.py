@@ -1291,6 +1291,7 @@ public final class QwbzrqgramPremium {
     private static final java.util.concurrent.ConcurrentHashMap<Long, Long> PROFILE_EMOJI_IDS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.concurrent.ConcurrentHashMap<Long, org.json.JSONObject> PROFILE_SETTINGS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.concurrent.ConcurrentHashMap<Long, ProfileSnapshot> ORIGINAL_PROFILE_STYLES = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final String ORIGINAL_STYLE_PREFS = "qwbzrqgram_original_profile_styles";
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static final String SYNC_PREFS = "qwbzrqgram_profile_sync";
     private static volatile long lastRefresh;
@@ -1307,7 +1308,109 @@ public final class QwbzrqgramPremium {
             profileColor = user.profile_color;
             flags2 = user.flags2;
         }
+        ProfileSnapshot(TLRPC.PeerColor color, TLRPC.PeerColor profileColor, int flags2) {
+            this.color = color;
+            this.profileColor = profileColor;
+            this.flags2 = flags2;
+        }
     }
+
+    private static org.json.JSONObject encodePeerColor(TLRPC.PeerColor color) throws Exception {
+        if (color == null) return null;
+        org.json.JSONObject value = new org.json.JSONObject();
+        if (color instanceof TLRPC.TL_peerColorCollectible) {
+            TLRPC.TL_peerColorCollectible collectible = (TLRPC.TL_peerColorCollectible) color;
+            value.put("type", "collectible");
+            value.put("flags", collectible.flags);
+            value.put("collectible_id", collectible.collectible_id);
+            value.put("gift_emoji_id", collectible.gift_emoji_id);
+            value.put("background_emoji_id", collectible.background_emoji_id);
+            value.put("accent_color", collectible.accent_color);
+            org.json.JSONArray colors = new org.json.JSONArray();
+            if (collectible.colors != null) for (Integer item : collectible.colors) colors.put(item);
+            value.put("colors", colors);
+            if ((collectible.flags & 1) != 0) value.put("dark_accent_color", collectible.dark_accent_color);
+            if ((collectible.flags & 2) != 0) {
+                org.json.JSONArray dark = new org.json.JSONArray();
+                if (collectible.dark_colors != null) for (Integer item : collectible.dark_colors) dark.put(item);
+                value.put("dark_colors", dark);
+            }
+        } else if (color instanceof TLRPC.TL_peerColor) {
+            value.put("type", "peer");
+            value.put("flags", color.flags);
+            value.put("color", color.color);
+            value.put("background_emoji_id", color.background_emoji_id);
+        } else {
+            return null;
+        }
+        return value;
+    }
+
+    private static TLRPC.PeerColor decodePeerColor(org.json.JSONObject value) {
+        if (value == null) return null;
+        try {
+            if ("collectible".equals(value.optString("type"))) {
+                TLRPC.TL_peerColorCollectible color = new TLRPC.TL_peerColorCollectible();
+                color.flags = value.optInt("flags", 0);
+                color.collectible_id = value.optLong("collectible_id", 0);
+                color.gift_emoji_id = value.optLong("gift_emoji_id", 0);
+                color.background_emoji_id = value.optLong("background_emoji_id", 0);
+                color.accent_color = value.optInt("accent_color", 0);
+                color.colors = new java.util.ArrayList<>();
+                org.json.JSONArray colors = value.optJSONArray("colors");
+                if (colors != null) for (int i = 0; i < colors.length(); i++) color.colors.add(colors.optInt(i));
+                if ((color.flags & 1) != 0) color.dark_accent_color = value.optInt("dark_accent_color", 0);
+                if ((color.flags & 2) != 0) {
+                    color.dark_colors = new java.util.ArrayList<>();
+                    org.json.JSONArray dark = value.optJSONArray("dark_colors");
+                    if (dark != null) for (int i = 0; i < dark.length(); i++) color.dark_colors.add(dark.optInt(i));
+                }
+                return color;
+            }
+            if ("peer".equals(value.optString("type"))) {
+                TLRPC.TL_peerColor color = new TLRPC.TL_peerColor();
+                color.flags = value.optInt("flags", 0);
+                color.color = value.optInt("color", 0);
+                color.background_emoji_id = value.optLong("background_emoji_id", 0);
+                return color;
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private static void captureOriginalProfileStyle(TLGen_User user) {
+        if (user == null) return;
+        ORIGINAL_PROFILE_STYLES.putIfAbsent(user.id, new ProfileSnapshot(user));
+        SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences(ORIGINAL_STYLE_PREFS, android.content.Context.MODE_PRIVATE);
+        String key = String.valueOf(user.id);
+        if (prefs.contains(key)) return;
+        try {
+            org.json.JSONObject snapshot = new org.json.JSONObject();
+            org.json.JSONObject name = encodePeerColor(user.color);
+            org.json.JSONObject profile = encodePeerColor(user.profile_color);
+            snapshot.put("name_color", name == null ? org.json.JSONObject.NULL : name);
+            snapshot.put("profile_color", profile == null ? org.json.JSONObject.NULL : profile);
+            snapshot.put("flags2", user.flags2);
+            prefs.edit().putString(key, snapshot.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    private static ProfileSnapshot loadOriginalProfileStyle(long userId) {
+        SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences(ORIGINAL_STYLE_PREFS, android.content.Context.MODE_PRIVATE);
+        String raw = prefs.getString(String.valueOf(userId), null);
+        if (raw == null) return null;
+        try {
+            org.json.JSONObject snapshot = new org.json.JSONObject(raw);
+            return new ProfileSnapshot(
+                    decodePeerColor(snapshot.optJSONObject("name_color")),
+                    decodePeerColor(snapshot.optJSONObject("profile_color")),
+                    snapshot.optInt("flags2", 0)
+            );
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
     private QwbzrqgramPremium() {}
 
     private static void loadMembershipCache() {
@@ -1544,7 +1647,7 @@ public final class QwbzrqgramPremium {
 
     public static void applyProfileStyle(TLGen_User user, int nameColor, long nameEmoji, TLRPC.PeerColor nameCollectible, int profileColor, long profileEmoji) {
         if (user == null) return;
-        ORIGINAL_PROFILE_STYLES.putIfAbsent(user.id, new ProfileSnapshot(user));
+        captureOriginalProfileStyle(user);
         user.flags2 |= 256;
         if (nameCollectible instanceof TLRPC.TL_peerColorCollectible) {
             user.color = nameCollectible;
@@ -1598,14 +1701,17 @@ public final class QwbzrqgramPremium {
         org.json.JSONObject settings = PROFILE_SETTINGS.get(user.id);
         if (settings == null) {
             ProfileSnapshot original = ORIGINAL_PROFILE_STYLES.remove(user.id);
+            if (original == null) original = loadOriginalProfileStyle(user.id);
             if (original != null) {
                 user.color = original.color;
                 user.profile_color = original.profileColor;
                 user.flags2 = original.flags2;
             }
+            ApplicationLoader.applicationContext.getSharedPreferences(ORIGINAL_STYLE_PREFS, android.content.Context.MODE_PRIVATE)
+                    .edit().remove(String.valueOf(user.id)).apply();
             return;
         }
-        ORIGINAL_PROFILE_STYLES.putIfAbsent(user.id, new ProfileSnapshot(user));
+        captureOriginalProfileStyle(user);
         if (settings.has("name_color") || settings.has("name_emoji_id") || settings.has("name_collectible_id") || settings.has("name_collectible")) {
             org.json.JSONObject encodedCollectible = settings.optJSONObject("name_collectible");
             user.flags2 |= 256;
