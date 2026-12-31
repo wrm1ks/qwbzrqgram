@@ -1138,12 +1138,14 @@ import org.telegram.tgnet.TLRPC;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.WeakHashMap;
 
 public final class QwbzrqgramChatEmoji {
     private static final char SEP = '\\u2063';
     private static final char ZERO = '\\u200b';
     private static final char ONE = '\\u200c';
     private static final int META_BITS = 80;
+    private static final WeakHashMap<TLRPC.Message, String> DECODED_TEXT = new WeakHashMap<>();
     private QwbzrqgramChatEmoji() {}
 
     private static String marker(long documentId, int length) {
@@ -1191,81 +1193,66 @@ public final class QwbzrqgramChatEmoji {
         return result.toString();
     }
 
-    public static void decode(TLRPC.Message message) {
-        if (message == null || message.message == null) return;
+    public static boolean decode(TLRPC.Message message) {
+        if (message == null || message.message == null) return false;
         String text = message.message;
+        synchronized (DECODED_TEXT) {
+            if (text.equals(DECODED_TEXT.get(message))) return false;
+        }
+        if (text.indexOf(SEP) < 0) {
+            synchronized (DECODED_TEXT) { DECODED_TEXT.put(message, text); }
+            return false;
+        }
         ArrayList<TLRPC.MessageEntity> restored = message.entities == null
                 ? new ArrayList<>() : new ArrayList<>(message.entities);
         int search = text.length();
         boolean changed = false;
         while (search > 0) {
-            // Keep the invisible marker in the wire text. Removing it here
-            // would also remove the only copy of the emoji ID before Telegram
-            // stores or echoes the message to other QWBZRQGRAM clients.
             int close = text.lastIndexOf(String.valueOf(SEP), search - 1);
             if (close < 0) break;
             int start = close - META_BITS - 1;
-            if (start < 0 || text.charAt(start) != SEP) {
-                search = close;
-                continue;
-            }
-
+            if (start < 0 || text.charAt(start) != SEP) { search = close; continue; }
             long documentId = 0;
             int length = 0;
             boolean valid = true;
             for (int i = 0; i < META_BITS; i++) {
                 char bit = text.charAt(start + 1 + i);
-                if (bit != ZERO && bit != ONE) {
-                    valid = false;
-                    break;
-                }
-                if (i < 64) {
-                    documentId = (documentId << 1) | (bit == ONE ? 1L : 0L);
-                } else {
-                    length = (length << 1) | (bit == ONE ? 1 : 0);
-                }
+                if (bit != ZERO && bit != ONE) { valid = false; break; }
+                if (i < 64) documentId = (documentId << 1) | (bit == ONE ? 1L : 0L);
+                else length = (length << 1) | (bit == ONE ? 1 : 0);
             }
-
             if (!valid || documentId <= 0 || length <= 0 || length > 65535 || start < length) {
                 search = start;
                 continue;
             }
-
             int entityOffset = start - length;
             boolean alreadyRestored = false;
             for (TLRPC.MessageEntity existing : restored) {
                 if (existing instanceof TLRPC.TL_messageEntityCustomEmoji) {
-                    TLRPC.TL_messageEntityCustomEmoji custom =
-                            (TLRPC.TL_messageEntityCustomEmoji) existing;
-                    if (custom.document_id == documentId
-                            && custom.offset == entityOffset
-                            && custom.length == length) {
+                    TLRPC.TL_messageEntityCustomEmoji custom = (TLRPC.TL_messageEntityCustomEmoji) existing;
+                    if (custom.document_id == documentId && custom.offset == entityOffset && custom.length == length) {
                         alreadyRestored = true;
                         break;
                     }
                 }
             }
             if (!alreadyRestored) {
-                TLRPC.TL_messageEntityCustomEmoji entity =
-                        new TLRPC.TL_messageEntityCustomEmoji();
+                TLRPC.TL_messageEntityCustomEmoji entity = new TLRPC.TL_messageEntityCustomEmoji();
                 entity.offset = entityOffset;
                 entity.length = length;
                 entity.document_id = documentId;
                 restored.add(entity);
                 changed = true;
             }
-
-            // Markers stay in the message string, so offsets for all other
-            // entities remain valid and repeated decoding is idempotent.
             search = start;
         }
-
         if (changed) {
             Collections.sort(restored, Comparator.comparingInt((TLRPC.MessageEntity a) -> a.offset));
             message.entities = restored;
         }
-    }
-}
+        synchronized (DECODED_TEXT) { DECODED_TEXT.put(message, text); }
+        return changed;
+    }}
 """, encoding="utf-8")
 
 send_helper = root / "TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java"
@@ -1294,7 +1281,7 @@ if message_data.count(message_anchor) < 1:
 # locally-created previews and regular incoming/outgoing messages behave alike.
 message_data = message_data.replace(
         message_anchor,
-        message_anchor + "\n        QwbzrqgramChatEmoji.decode(messageOwner);"
+        message_anchor
 )
 message_object.write_text(message_data, encoding="utf-8")
 
@@ -1336,6 +1323,45 @@ dialogs_preview_patch = dialogs_preview_anchor + """
 dialogs_cell_data = dialogs_cell_data.replace(dialogs_preview_anchor, dialogs_preview_patch, 1)
 dialogs_cell.write_text(dialogs_cell_data, encoding="utf-8")
 
+# Decode and attach custom-emoji spans only when a chat preview is actually drawn.
+dialog_draw_anchor = """    protected void onDraw(Canvas canvas) {
+        if (currentDialogId == 0 && customDialog == null) {
+            return;
+        }
+        if (!visibleOnScreen) {
+            return;
+        }
+"""
+if dialogs_cell_data.count(dialog_draw_anchor) != 1:
+    raise SystemExit("Could not safely locate DialogCell visible drawing gate.")
+dialog_draw_patch = dialog_draw_anchor + """        if (message != null && message.messageOwner != null
+                && org.telegram.messenger.QwbzrqgramChatEmoji.decode(message.messageOwner)) {
+            update(0, false);
+        }
+"""
+dialogs_cell_data = dialogs_cell_data.replace(dialog_draw_anchor, dialog_draw_patch, 1)
+dialogs_cell.write_text(dialogs_cell_data, encoding="utf-8")
+
+
+# ChatMessageCell decodes custom emoji only when the message cell is actually visible.
+chat_message_cell = root / "TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java"
+chat_message_cell_data = chat_message_cell.read_text(encoding="utf-8")
+chat_draw_anchor = """    public void drawInternal(Canvas canvas) {
+        if (currentMessageObject == null) {
+            return;
+        }
+"""
+if chat_message_cell_data.count(chat_draw_anchor) != 1:
+    raise SystemExit("Could not safely locate ChatMessageCell.drawInternal() visibility gate.")
+chat_draw_patch = chat_draw_anchor + """        android.graphics.Rect qwbzVisibleRect = new android.graphics.Rect();
+        if (isShown() && getLocalVisibleRect(qwbzVisibleRect)
+                && org.telegram.messenger.QwbzrqgramChatEmoji.decode(currentMessageObject.messageOwner)) {
+            setMessageContent(currentMessageObject, currentMessagesGroup,
+                    pinnedBottom, pinnedTop, firstInChat, lastInChatList);
+        }
+"""
+chat_message_cell_data = chat_message_cell_data.replace(chat_draw_anchor, chat_draw_patch, 1)
+chat_message_cell.write_text(chat_message_cell_data, encoding="utf-8")
 
 # Independent QWBZRQGRAM Premium membership and badge.
 premium_java = root / "TMessagesProj/src/main/java/org/telegram/messenger/QwbzrqgramPremium.java"
