@@ -1278,7 +1278,10 @@ message_data = message_object.read_text(encoding="utf-8")
 message_anchor = "        messageOwner = message;"
 if message_data.count(message_anchor) < 1:
     raise SystemExit("Could not safely locate message initialization.")
-# MessageObject construction stays lightweight; decoding is deferred to visible cells.
+message_data = message_data.replace(
+    message_anchor,
+    message_anchor + "\n        QwbzrqgramChatEmoji.decode(messageOwner);"
+)
 message_object.write_text(message_data, encoding="utf-8")
 
 # DialogCell renders chat-list previews independently from the full chat layout.
